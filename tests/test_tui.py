@@ -121,3 +121,42 @@ def test_replay_keeps_long_replies_and_pasted_context_tags(tmp_path):
     r = ui.Renderer(Console(file=buf, width=100))
     r.replay(cut)
     assert "not kept in the log" in buf.getvalue()
+
+
+def test_wsl_paste_uses_normal_text_and_image_handling(tmp_path, monkeypatch):
+    app = ui.Interactive(session.create(tmp_path, interactive=True), tmp_path, pt_output=DummyOutput())
+    monkeypatch.setenv("WSL_DISTRO_NAME", "Ubuntu")
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    data = iter([b"T" + "café\r\n".encode() * 25, PNG, b""])
+
+    def read(args, **kwargs):
+        assert args[0] == "powershell.exe" and "-STA" in args
+        return subprocess.CompletedProcess(args, 0, next(data))
+
+    monkeypatch.setattr(subprocess, "run", read)
+    token = app.paste_image()
+    assert token.startswith("[Pasted text") and app.expand_pastes(token.rstrip()) == "café\n" * 25
+    assert app.paste_image() == "[Image #1] " and app.images[1] == ("clipboard", PNG)
+    assert app.paste_image() is None
+
+
+def test_wsl_clipboard_fallback_and_unicode_copy(monkeypatch):
+    import shutil
+
+    def unavailable(*args, **kwargs):
+        raise FileNotFoundError
+
+    monkeypatch.setenv("WSL_DISTRO_NAME", "Ubuntu")
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    monkeypatch.setattr(inputs, "clipboard_image", lambda: PNG)
+    monkeypatch.setattr(subprocess, "run", unavailable)
+    assert inputs.clipboard_content() == PNG
+    calls = []
+    monkeypatch.setattr(shutil, "which", lambda cmd: cmd)
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: calls.append((cmd, kw["input"])))
+    tui.copy_to_clipboard("café 中文", DummyOutput())
+    assert calls == [(["clip.exe"], "café 中文".encode("utf-16le"))]
+    monkeypatch.setenv("SSH_CONNECTION", "remote")
+    assert inputs.clipboard_content() == PNG
+    tui.copy_to_clipboard("remote", DummyOutput())
+    assert len(calls) == 1

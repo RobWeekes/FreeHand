@@ -52,7 +52,7 @@ SHORTCUTS = [("/", "commands"), ("@", "mention a file"), ("!", "shell command"),
              ("enter", "send"), ("alt+enter", "new line"), ("↑ ↓", "history"), ("ctrl+r", "search history"),
              ("ctrl+g", "edit in $EDITOR"), ("alt+p", "switch model"),
              ("esc", "stop the model"), ("esc esc", "rewind, or clear"), ("ctrl+o", "command output"),
-             ("ctrl+v", "paste an image"), ("pgup pgdn", "scroll"), ("ctrl+f", "search"),
+             ("ctrl+v", "paste; alt+v too"), ("pgup pgdn", "scroll"), ("ctrl+f", "search"),
              ("alt+↑ ↓", "your messages"), ("ctrl+l", "redraw"), ("ctrl+d", "quit")]
 MENU_ROWS = 8
 OSC = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
@@ -624,10 +624,14 @@ def copy_to_clipboard(text: str, output: Any) -> None:
     import base64
     import shutil
     import subprocess
-    for cmd in (["pbcopy"], ["wl-copy"], ["xclip", "-selection", "clipboard"]):
+    commands = [["pbcopy"], ["wl-copy"], ["xclip", "-selection", "clipboard"]]
+    if os.environ.get("WSL_DISTRO_NAME"):
+        commands.insert(0, ["clip.exe"])
+    for cmd in commands:
         if shutil.which(cmd[0]) and not os.environ.get("SSH_CONNECTION"):
             try:
-                subprocess.run(cmd, input=text.encode(), timeout=2, check=True)
+                encoding = "utf-16le" if cmd[0] == "clip.exe" else "utf-8"
+                subprocess.run(cmd, input=text.encode(encoding), timeout=2, check=True)
                 return
             except (OSError, subprocess.SubprocessError):
                 break
@@ -1232,6 +1236,7 @@ class InputArea:
         def _(event: Any) -> None:
             self.help_page += 1
 
+        @kb.add("escape", "v", filter=typing)
         @kb.add("c-v", filter=typing)
         def _(event: Any) -> None:
             token = self.host.paste_image()

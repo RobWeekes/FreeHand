@@ -206,6 +206,38 @@ def find_images(text: str, cwd: Path, max_bytes: int = attachments.OUTPUT_MAX, *
     return images, problems
 
 
+def clipboard_content() -> bytes | str | None:
+    """On WSL, prefer the Windows clipboard. A T prefix distinguishes UTF-8 text from PNG bytes."""
+    if not os.environ.get("WSL_DISTRO_NAME") or os.environ.get("SSH_CONNECTION"):
+        return clipboard_image()
+    script = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+$c = [Windows.Forms.Clipboard]::GetDataObject()
+if (!$c) { exit 0 }
+$outStream = [Console]::OpenStandardOutput()
+$png = $c.GetData('PNG')
+if ($png -is [IO.Stream]) {
+    $png.Position = 0
+    $png.CopyTo($outStream)
+} elseif ($c.GetDataPresent('Bitmap')) {
+    $image = $c.GetData('Bitmap')
+    $image.Save($outStream, [Drawing.Imaging.ImageFormat]::Png)
+} elseif ($c.GetDataPresent('UnicodeText')) {
+    $bytes = [Text.Encoding]::UTF8.GetBytes('T' + $c.GetData('UnicodeText'))
+    $outStream.Write($bytes, 0, $bytes.Length)
+}
+"""
+    try:
+        data = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script],
+                              capture_output=True, timeout=5, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return clipboard_image()
+    if data.startswith(b"T"):
+        return data[1:].decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+    return data or None
+
+
 def clipboard_image() -> bytes | None:
     """The image on the clipboard as PNG bytes, or None. macOS reads it with osascript (PNG, or TIFF converted with
     sips); Linux with wl-paste on Wayland or xclip on X11."""

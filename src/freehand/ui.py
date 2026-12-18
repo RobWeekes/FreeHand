@@ -1515,9 +1515,11 @@ class Interactive:
         return re.sub(r"\[Image #\d+\] ?", "", text)
 
     def paste_image(self) -> str | None:
-        data = inputs.clipboard_image()
+        data = inputs.clipboard_content()
+        if isinstance(data, str):
+            return self.on_paste(data)
         if not data:
-            self.flash("No image on the clipboard (Cmd+V pastes text)")
+            self.flash("No supported clipboard content found")
             return None
         token = self.add_image(data, "clipboard")
         return token + " " if token else None
