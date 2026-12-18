@@ -83,3 +83,49 @@ git push origin feature/terminal-selection-paste-scrollbar
 
 Repeat when needed, especially after important upstream fixes. To launch the customized build from another project,
 run `~/FreeHand/.venv/bin/freehand` in that project while the customized branch is checked out.
+
+## 5. Run your customized Freehand as your default
+
+To use the checkout from any project in WSL, add these optional aliases to `~/.bashrc`:
+
+```bash
+alias freehand="$HOME/FreeHand/.venv/bin/freehand"
+alias freehand-stock="$HOME/.local/bin/freehand"
+```
+
+Open a new Bash shell and run `type freehand freehand-stock` to verify both aliases.
+
+- `freehand` runs the branch currently checked out in `~/FreeHand`. Switch back to the customized branch after
+  updating `main` so you don’t accidentally launch the upstream version.
+- `freehand-stock` runs the previous installation as a fallback. Despite the alias name, that installation includes
+  earlier local edits and is not a pristine Microsoft build.
+
+Both commands use the same Freehand configuration and session history by default. To undo this setup, remove the two
+alias lines from `~/.bashrc` and open a new shell.
+
+## 6. My recommendation: automate the maintenance
+
+Keep checking, updating and publishing separate so you can review changes before sharing them. These are proposed
+helpers, not installed commands. Until they exist, use the manual steps in sections 1–4.
+
+| Proposed command | What it should do |
+|---|---|
+| `freehand-check` | Fetch and list incoming commits without changing local branches or working files. |
+| `freehand-update` | Sync the mirror, merge into the custom branch, refresh dependencies and run the checks. |
+| `freehand-publish` | Show outgoing commits and push the verified custom branch only after confirmation. |
+
+The update and publish helpers should verify the repository, remotes and branch, and stop on uncommitted changes.
+Stop on divergence, merge conflicts or failed checks. Never discard local changes, force-push or replace the fallback
+installation. Before publishing, confirm that the current commit is the one that passed verification.
+
+Run updates deliberately, not every time Freehand starts. This lets you choose when to try upstream changes.
+
+## 7. Recommended maintenance schedule
+
+| When | Action |
+|---|---|
+| Daily, if useful | Check for new Microsoft commits without merging them. |
+| Weekly | Sync `main`, merge updates into the customized branch, test and publish verified changes. |
+| After an important upstream fix | Review and integrate the fix promptly rather than waiting for the weekly update. |
+| After your own improvements | Test, commit and push your work on the customized branch. |
+| Before a major experiment | Branch off the customized branch so you can return to the stable version. |
