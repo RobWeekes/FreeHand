@@ -9,10 +9,18 @@ SETTING = "scrollbar_color"
 DEFAULT_COLOR = "#00AFFF"
 PRESETS = {
     "teal": DEFAULT_COLOR,
+    "cyan": "#22C3F3",
     "lightblue": "#87AFFF",
     "skyblue": "#5F87FF",
+    "royalblue": "#3A78FF",
     "blue": "#5F5FFF",
+    "violet": "#7A4DFF",
     "purple": "#AF87FF",
+    "magenta": "#D43DD0",
+    "pink": "#FF4D8D",
+    "red": "#FF4A4A",
+    "orange": "#FF8A2A",
+    "yellow": "#FFC42E",
 }
 
 
@@ -40,7 +48,7 @@ def set_color(value: str) -> str:
 
     color = parse_color(value)
     if color is None:
-        raise InvalidColor(f"Enter a six-digit hex color (e.g. #87AFFF) or one of: {', '.join(PRESETS)}.")
+        raise InvalidColor(f"Enter a six-digit hex color (e.g. #87AFFF) or one of: default, {', '.join(PRESETS)}.")
     session.save_setting(SETTING, color)
     return color
 
@@ -49,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     from freehand import session
 
     parser = argparse.ArgumentParser(prog="freehand-scrollbar-color", description="Set the FreeHand scrollbar color.")
-    parser.add_argument("color", nargs="?", help=f"a hex RGB code or one of: {', '.join(PRESETS)}")
+    parser.add_argument("color", nargs="?", help=f"a hex RGB code or one of: default, {', '.join(PRESETS)}")
     value = parser.parse_args(argv).color
     if value is None:
         if not sys.stdin.isatty():

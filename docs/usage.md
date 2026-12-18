@@ -116,10 +116,16 @@ Text selected by the terminal itself (with `/mouse off` or its selection modifie
 | `/logout` | remove the ChatGPT sign-in or a saved key; asks which when there are several |
 | `/help`, `/quit` (or `/exit`) | commands by group and the keys; leave |
 
-In `/scrollbar-color`, use the arrow keys and Enter to choose a swatch: `teal` (`#00AFFF`, the default),
-`lightblue` (`#87AFFF`), `skyblue` (`#5F87FF`), `blue` (`#5F5FFF`), or `purple` (`#AF87FF`). Choose
-**Custom hex code** to enter your own. A color applies immediately and is saved for future sessions. You can also use
-`/scrollbar-color #1AB2C3` directly. From the repository,
+In `/scrollbar-color`, use the arrow keys and Enter to choose a swatch or **Custom hex code**. The color applies
+immediately and is saved for future sessions. You can also type a name or hex code directly, for example
+`/scrollbar-color orange` or `/scrollbar-color #1AB2C3`. Use `/scrollbar-color default` to reset to teal.
+
+- Freehand logo colors: `cyan` (`#22C3F3`), `royalblue` (`#3A78FF`), `violet` (`#7A4DFF`), `magenta` (`#D43DD0`),
+  `pink` (`#FF4D8D`), `red` (`#FF4A4A`), `orange` (`#FF8A2A`), `yellow` (`#FFC42E`).
+- Other swatches: `teal` (`#00AFFF`, the default), `lightblue` (`#87AFFF`), `skyblue` (`#5F87FF`),
+  `blue` (`#5F5FFF`), `purple` (`#AF87FF`).
+
+From the repository,
 `uv run scripts/freehand-scrollbar-color '#1AB2C3'` sets the same preference for the next launch. Run the script
 without an argument to enter a color interactively, or press Enter at its prompt to use teal (`#00AFFF`).
 

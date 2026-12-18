@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from freehand import scrollbar, session, tui
+from freehand import meter, scrollbar, session, style, tui
 from pty_driver import Pty, environment
 from repl_driver import wait_until
 
@@ -22,8 +22,11 @@ def test_scrollbar_color_script_saves_a_custom_color_and_rejects_invalid_input(t
     result = run("12abCD")
     assert result.returncode == 0 and "#12ABCD" in result.stdout
     assert session.read_settings() == {"theme": "dark", "scrollbar_color": "#12ABCD"}
+    help_text = run("--help").stdout
     bad = run("#123")
     assert bad.returncode == 2 and "six-digit hex color" in bad.stderr
+    for name in ("default", *scrollbar.PRESETS):
+        assert name in help_text and name in bad.stderr
     assert session.read_settings()["scrollbar_color"] == "#12ABCD"
 
 
@@ -34,6 +37,11 @@ def test_scrollbar_color_script_saves_a_custom_color_and_rejects_invalid_input(t
 def test_scrollbar_presets_save_hex_codes(name, color):
     assert scrollbar.set_color(name) == color
     assert session.read_settings()["scrollbar_color"] == color
+
+
+def test_scrollbar_presets_match_the_logo_spectrum():
+    names = ("yellow", "orange", "red", "pink", "magenta", "violet", "royalblue", "cyan")
+    assert [scrollbar.parse_color(name) for name in names] == meter.spectrum(style.PALETTES["dark"])
 
 
 def test_scrollbar_color_script_offers_teal_when_enter_is_pressed(monkeypatch, capsys):
@@ -66,14 +74,15 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
             return term.text[before:]
 
         picker = pick_from("teal")
-        positions = [picker.index(f"■ {name}") for name in ("teal", "lightblue", "skyblue", "blue", "purple")]
+        visible = list(scrollbar.PRESETS)[:tui.PICKER_ROWS]
+        positions = [picker.index(f"■ {name}") for name in visible]
         assert positions == sorted(positions) and "#00AFFF · default · current" in picker
         start = len(term.raw)
-        term.send("\x1b[B\x1b[B\r")
+        term.send("\x1b[B" * visible.index("skyblue") + "\r")
         wait_until(lambda: "38;2;66;94;178" in term.raw[start:], what="the live skyblue thumb")
         assert session.read_settings()["scrollbar_color"] == "#5F87FF"
         pick_from("skyblue")
-        term.send("\x1b[B" * 3 + "\r")
+        term.send("\x1b[B" * (len(scrollbar.PRESETS) - visible.index("skyblue")) + "\r")
         term.wait_for("Enter a six-digit RGB hex code")
         start = len(term.raw)
         term.send("#123456\r")
@@ -84,11 +93,12 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
         term.send("\x1b")
         wait_until(lambda: "Ask anything" in term.raw[start:], what="the draft after cancelling the picker")
         assert session.read_settings()["scrollbar_color"] == "#123456"
-        pick_from("Custom hex code")
+        picker = pick_from("Custom hex code")
+        assert "■ yellow" in picker
         start = len(term.raw)
         term.send("\x1b[A\r")
-        wait_until(lambda: "38;2;122;94;178" in term.raw[start:], what="the purple thumb")
-        assert session.read_settings()["scrollbar_color"] == "#AF87FF"
+        wait_until(lambda: "38;2;178;137;32" in term.raw[start:], what="the yellow thumb")
+        assert session.read_settings()["scrollbar_color"] == "#FFC42E"
         start = len(term.raw)
         term.send("/scrollbar-color default\r")
         wait_until(lambda: "38;2;0;122;178" in term.raw[start:], what="the reset teal thumb")
