@@ -40,8 +40,8 @@ from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
 
-from freehand import (__version__, attachments, brand, cli, connections, export, hooks, inputs, meter, session,
-                      style, tui, usercommands)
+from freehand import (__version__, attachments, brand, cli, connections, export, hooks, inputs, meter, scrollbar,
+                      session, style, tui, usercommands)
 from freehand.runtime import auth, providers
 from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part, plan_signs
 from freehand.snapshots import SnapshotConflict, SnapshotError, Snapshots
@@ -79,6 +79,7 @@ COMMAND_GROUPS = [
         "/theme": "dark or light colours, or auto (the terminal's)",
         "/vim": "vim keys in the input, or back to the usual ones",
         "/mouse": "turn mouse capture off (the terminal selects) or back on (wheel scrolls, drag copies)",
+        "/scrollbar-color": "set the scrollbar thumb color: blue, default, or a hex code",
         "/help": "commands and keys",
     }),
 ]
@@ -1272,7 +1273,7 @@ class Interactive:
     message for its next step; Esc stops the turn; /quit quits when idle."""
 
     BUSY_OK = {"/help", "/status", "/usage", "/thinking", "/theme", "/skills", "/diff", "/copy", "/quit", "/vim",
-               "/mouse"}
+               "/mouse", "/scrollbar-color"}
 
     def __init__(self, session_dir: Path, cwd: Path, *, console: Console | None = None,
                  pt_input: Any = None, pt_output: Any = None, first: str | None = None,
@@ -1283,16 +1284,17 @@ class Interactive:
         self.hidden_steps = 0                            # of a resumed session, not drawn (ctrl+o draws them)
         # in a terminal the session runs on one fixed full screen: what it prints goes to a log
         # shown above the input, which stays at the bottom; scrolling moves through the log, never the terminal
+        settings = session.load_settings()
         self.log: tui.ScreenLog | None = None
         self.logc: tui.LogConsole | None = None
         if console is None and sys.stdout.isatty() and sys.stdin.isatty():
-            self.log = tui.ScreenLog(on_change=lambda: self.refresh())
+            self.log = tui.ScreenLog(on_change=lambda: self.refresh(),
+                                     scrollbar_color=settings.get(scrollbar.SETTING))
             probe = Console()
             console = Console(file=self.log, force_terminal=True, color_system=probe.color_system,  # type: ignore[arg-type]
                               width=probe.width, highlight=False)
             self.logc = tui.LogConsole(console, self.log)   # keeps every print, to draw the log again
         self.c = console or Console(highlight=False)
-        settings = session.load_settings()
         self.renderer = Renderer(self.c, thinking=str(settings.get("show_thinking", "titles")), draw_spinner=False,
                                  live=True, workdir=cwd, theme=settings.get("theme"))
         self.theme_setting = str(settings.get("theme") or "auto")
@@ -2530,6 +2532,21 @@ class Interactive:
             session.save_setting("editor_mode", "vim" if on else "emacs")
             self.say("Vim keys in the input: Esc for normal mode (Esc there stops the model), i to type again. "
                      "/vim turns them off." if on else "The usual keys in the input again.", "dim")
+        elif cmd == "/scrollbar-color":
+            if not arg:
+                current = self.log.scrollbar_color if self.log else scrollbar.parse_color(
+                    session.load_settings().get(scrollbar.SETTING)) or scrollbar.DEFAULT_COLOR
+                self.say(f"Scrollbar color: {current} · /scrollbar-color blue, default, or #RRGGBB", "dim")
+                return None
+            try:
+                color = scrollbar.set_color(arg)
+            except scrollbar.InvalidColor as exc:
+                self.say(str(exc), "err")
+                return None
+            if self.log is not None:
+                self.log.scrollbar_color = color
+                self.refresh()
+            self.say(f"Scrollbar color: {color}", "dim")
         elif cmd == "/mouse":
             on = (arg == "on") if arg in ("on", "off") else not tui.mouse_capture[0]
             tui.mouse_capture[0] = on

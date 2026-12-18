@@ -107,6 +107,7 @@ Text selected by the terminal itself (with `/mouse off` or its selection modifie
 | `/fork` (or `/branch`) | go on in a copy of this session; it stays as it was (`--resume ID --fork` from the shell) |
 | `/vim` | vim keys in the input, or the usual ones again (`editor_mode` in config) |
 | `/mouse` | leave selection and scrolling to the terminal, or take them back (`mouse` in config) |
+| `/scrollbar-color` | show the thumb color; set it with `blue` (`#87AFFF`), `default`, or a hex code |
 | `/export` | save the session as a self-contained web page |
 | `/status`, `/usage` | model, credentials, context, token use, MCP servers and skills |
 | `/new` (or `/clear`), `/rename` | start a fresh session (in the same folder, as trusted as this one), name this one |
@@ -114,6 +115,10 @@ Text selected by the terminal itself (with `/mouse off` or its selection modifie
 | `/login` | continue with ChatGPT or paste an API key (typed unseen) |
 | `/logout` | remove the ChatGPT sign-in or a saved key; asks which when there are several |
 | `/help`, `/quit` (or `/exit`) | commands by group and the keys; leave |
+
+`/scrollbar-color #1AB2C3` applies immediately and saves the color for future sessions. From the repository,
+`uv run scripts/freehand-scrollbar-color '#1AB2C3'` sets the same preference for the next launch. Run the script
+without an argument to enter a color interactively, or press Enter at its prompt to use `#87AFFF`.
 
 With `auto`, supported terminals notify Freehand when their appearance changes. Other terminals are detected at
 startup; run `/theme auto` again to request a fresh background reading. Explicit `light` and `dark` selections stay

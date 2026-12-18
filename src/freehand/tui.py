@@ -55,7 +55,7 @@ from prompt_toolkit.layout.utils import explode_text_fragments
 from prompt_toolkit.selection import PasteMode, SelectionState, SelectionType
 from prompt_toolkit.utils import get_cwidth
 
-from freehand import meter
+from freehand import meter, scrollbar
 
 Fragments = list[tuple[str, str]]
 SHORTCUTS = [("/", "commands"), ("@", "mention a file"), ("!", "shell command"),
@@ -189,9 +189,10 @@ class ScreenLog:
     above the input shows the newest lines, or earlier ones while scrolled back (wheel, PgUp/PgDn). Dragging over
     it selects text, copied when the button is released."""
 
-    def __init__(self, on_change: Callable[[], None] = lambda: None) -> None:
+    def __init__(self, on_change: Callable[[], None] = lambda: None, *, scrollbar_color: object = None) -> None:
         self.lines: list[str] = [""]
         self.bitmap_scrollbar = False
+        self.scrollbar_color = scrollbar.parse_color(scrollbar_color) or scrollbar.DEFAULT_COLOR
         self.background: str | None = None
         self.offset = 0                        # lines scrolled back from the newest
         self.page = 10
@@ -625,7 +626,7 @@ class LogScrollbar(UIControl):
         fallback = f"#{base}" if re.fullmatch(r"[0-9a-fA-F]{6}", base or "") else "#000000"
         background = log.background or fallback
         active = mouse_capture[0] and (self.hovered or self.grab is not None)
-        thumb_color = "#af87ff"
+        thumb_color = log.scrollbar_color.lower()
         if not active:
             thumb_color = meter.blend(thumb_color, background, 0.3)
             track = meter.blend(track, background, 0.3)
