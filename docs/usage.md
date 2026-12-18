@@ -71,16 +71,17 @@ input and a footer with the model, context use and cost.
 | Alt-↑, Alt-↓ (Ctrl-↑, Ctrl-↓) | go to your previous or next message in the conversation |
 | End | back to the newest, after scrolling |
 | Alt-P | switch model |
-| Ctrl-L | draw the screen again |
+| Ctrl-D, Ctrl-L | draw the screen again |
 | Alt+Enter, Ctrl-J | new line (Shift+Enter too, in terminals that tell it apart) |
 | Ctrl-G, Ctrl-X Ctrl-E | write the message in `$VISUAL` or `$EDITOR`; what is saved comes back to send |
-| Ctrl-Z | suspend to the shell; `fg` brings it back |
-| Esc, Ctrl-C | stop the turn (the model call and the running command); the model keeps what it had written |
+| Ctrl-Z, Ctrl-Y | undo or redo edits to the draft |
+| Ctrl-A, Ctrl-C | select the entire draft, or copy the selection to the clipboard |
+| Esc | stop the turn (the model call and the running command); the model keeps what it had written |
 | Esc Esc | clear the input (↑ brings it back), or rewind to before one of your messages |
 | Ctrl-V, Alt-V | paste an image, or text on WSL. Use Alt-V if the terminal intercepts Ctrl-V |
 | Ctrl-O | show the commands' output in full (a running one as it comes), and fold it again |
 | PgUp, PgDn | scroll the conversation; with mouse capture on, use the wheel or click or drag the right scrollbar |
-| Ctrl-D | quit; the conversation stays in the terminal's scrollback (while the model works, a second Ctrl-D) |
+| `/quit` | leave Freehand; the conversation stays in the terminal’s scrollback |
 | `?` | list the shortcuts |
 
 Type `/` for commands and `@` for files (the model reads a file itself if it wants to). A long paste is shown
@@ -91,7 +92,7 @@ sharing.
 |---|---|
 | `/model`, `/effort`, `/thinking`, `/theme`, `/resume` | arrow-key pickers; `/model` also takes a name it does not list |
 | `/theme auto` | follow terminal appearance where supported; run again to recheck the background |
-| `/resume` keys | Ctrl-A every folder's sessions, Ctrl-R rename, Ctrl-D delete (to `~/.freehand/trash`) |
+| `/resume` keys | F2 every folder's sessions, Ctrl-R rename, F8 delete (to `~/.freehand/trash`) |
 | `/init`, `/review` | ask the model to write an AGENTS.md for this repository, or to review the uncommitted changes |
 | `/context` | open the model's editable transcript in `$EDITOR` |
 | `/skills` | the skills this folder's sessions are told about |

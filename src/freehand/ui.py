@@ -3,7 +3,7 @@
 The display is an observer on the runtime: it never changes what the model sees. What happened scrolls up as items:
 your messages (`> …`), the model's replies (`● …`, rendered Markdown), each tool call as `● Bash(…)` with its output
 under `⎿`, edits as coloured diffs, and the model's context edits. Interactively, the input area at the bottom
-(tui.InputArea) shows what the model is doing right now; Esc or Ctrl-C stops the turn and Ctrl-D quits.
+(tui.InputArea) shows what the model is doing right now; Esc stops the turn and /quit quits.
 """
 from __future__ import annotations
 
@@ -61,10 +61,10 @@ COMMAND_GROUPS = [
     }),
     ("Session", {
         "/new": "start a new session in this directory",
-        "/resume": "switch to an earlier session (ctrl+a: every folder's; ctrl+r renames, ctrl+d deletes)",
+        "/resume": "switch to an earlier session (f2: every folder's; ctrl+r renames, f8 deletes)",
         "/rename": "give this session a title",
         "/status": "model, credentials, context and cost of this session",
-        "/quit": "leave (Ctrl-D also works)",
+        "/quit": "leave",
     }),
     ("Model", {
         "/model": "switch the model",
@@ -1269,7 +1269,7 @@ def said_item(provider: str, text: str) -> dict[str, Any] | None:
 
 class Interactive:
     """The input stays at the bottom while the model works in a background thread. Enter while it works sends a
-    message for its next step; Esc or Ctrl-C stops the turn; Ctrl-D quits when idle."""
+    message for its next step; Esc stops the turn; /quit quits when idle."""
 
     BUSY_OK = {"/help", "/status", "/usage", "/thinking", "/theme", "/skills", "/diff", "/copy", "/quit", "/vim",
                "/mouse"}
@@ -1721,7 +1721,7 @@ class Interactive:
                     text, self.first = (self.first, None) if self.first else (self.prompt.read(prefill), None)
                 except KeyboardInterrupt:
                     continue
-                except EOFError:                        # (while the model works the input asked first, in a flash)
+                except EOFError:
                     break
                 if text == tui.REWIND:
                     self.rewind()
@@ -2977,7 +2977,7 @@ class Interactive:
                  f"/resume or freehand --resume {before}.", "dim")
 
     def resume(self) -> None:
-        """This folder's sessions to switch to; ctrl+a every folder's. ctrl+r renames the one marked, ctrl+d moves
+        """This folder's sessions to switch to; f2 every folder's. ctrl+r renames the one marked, f8 moves
         it to the trash (asked first)."""
         everywhere = False
         while True:
@@ -2986,11 +2986,11 @@ class Interactive:
             if not found and not everywhere and not [s for s in session.all_sessions() if s["path"] != self.dir]:
                 self.say("No earlier sessions.", "dim")
                 return
-            keys = ("ctrl+a this folder" if everywhere else "ctrl+a every folder") + " · ctrl+r rename · ctrl+d delete"
+            keys = ("f2 this folder" if everywhere else "f2 every folder") + " · ctrl+r rename · f8 delete"
             pick = self.select("Resume a session" + (" · every folder" if everywhere else ""),
                                session_rows(found, folders=everywhere),
-                               subtitle="" if found else "None in this folder: ctrl+a shows every folder's.",
-                               actions={"c-a": "all", "c-r": "rename", "c-d": "delete"}, keys=keys)
+                               subtitle="" if found else "None in this folder: f2 shows every folder's.",
+                               actions={"f2": "all", "c-r": "rename", "f8": "delete"}, keys=keys)
             if pick is None:
                 return
             if isinstance(pick, tuple):

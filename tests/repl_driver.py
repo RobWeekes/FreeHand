@@ -56,7 +56,7 @@ class Driver:
         wait_until(lambda: self.app.prompt.app.is_running, timeout, "the prompt to return")
 
     def quit(self):
-        self.send("\x04")
+        self.inp.close()  # EOF cannot combine with a pending Escape or be inserted into a draft.
         self.thread.join(20)
         self._pipe.__exit__(None, None, None)
         assert self.rc == 0, f"exit code {self.rc}"

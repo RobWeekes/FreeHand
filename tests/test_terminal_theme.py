@@ -303,7 +303,7 @@ def test_fullscreen_cli_follows_or_rechecks_background_and_restores_terminal(tmp
             term.send("\x0c")
             wait_until(lambda: "draft remains" in term.raw[start:])
             term.send("\x15")
-        term.send("\x04")
+        term.send("/quit\r")
         assert term.wait_exit() == 0
         assert term.mode(2031) is (False if notifications else None)
         assert term.mode(1049) is False
@@ -358,7 +358,7 @@ def test_explicit_theme_at_startup_never_subscribes(tmp_path, isolated_home, the
         term.wait_for("draft")
         assert term.background_queries == []
         assert "\x1b[?2031$p" not in term.raw and term.mode(2031) is None
-        term.send("\x15\x04")
+        term.send("\x15/quit\r")
         assert term.wait_exit() == 0
         assert "997;" not in term.text
     finally:

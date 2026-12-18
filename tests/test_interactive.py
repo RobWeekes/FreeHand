@@ -341,7 +341,7 @@ def test_esc_stops_a_running_command_and_the_session_goes_on(tmp_path):
     assert any("interrupted your previous turn" in t for t in developer_texts(sent))
 
 
-def test_ctrl_c_cuts_a_model_response_that_is_still_streaming(tmp_path):
+def test_esc_cuts_a_model_response_that_is_still_streaming(tmp_path):
     from http.server import BaseHTTPRequestHandler
 
     from test_runtime import serve
@@ -367,7 +367,7 @@ def test_ctrl_c_cuts_a_model_response_that_is_still_streaming(tmp_path):
         drv.send("think hard\r")
         wait_until(lambda: drv.app.busy and drv.app.agent._resp is not None, what="the open response")
         t0 = time.time()
-        drv.send("\x03")
+        drv.send("\x1b")
         drv.wait_idle()
         assert time.time() - t0 < 5 and "Interrupted" in drv.out
         drv.quit()

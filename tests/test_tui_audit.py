@@ -17,8 +17,8 @@ from test_runtime import serve
 from test_tui_fixes import started, plain
 
 
-@pytest.mark.parametrize("keys", ["\x17", "\x01\x04", "\x1b[D" * 10 + "\x1bd"])
-def test_killing_part_of_a_paste_removes_the_whole_token_and_yanks_it_intact(tmp_path, keys):
+@pytest.mark.parametrize("keys", ["\x17", "\x1b[H\x1b[3~", "\x1b[D" * 10 + "\x1bd"])
+def test_killing_part_of_a_paste_removes_the_whole_token_and_undo_restores_it_intact(tmp_path, keys):
     srv, drv = started(tmp_path, [[say("received")]])
     try:
         body = "\n".join(f"重要内容第{i}行" for i in range(30))
@@ -28,11 +28,10 @@ def test_killing_part_of_a_paste_removes_the_whole_token_and_yanks_it_intact(tmp
         drv.send(keys)
         wait_until(lambda: not buffer.text.strip())
         if keys == "\x17":
-            drv.send("\x19")
+            drv.send("\x1a")
             wait_until(lambda: "[Pasted text #1 +30 lines]" in buffer.text)
             drv.turn("")
             assert body in json.dumps(srv.requests[-1]["input"], ensure_ascii=False).replace("\\n", "\n")
-        drv.send("\x03")
         drv.quit()
     finally:
         srv.close()
@@ -111,7 +110,6 @@ def test_returning_a_paste_before_a_pasted_draft_preserves_both_placeholders(tmp
         drv.app.prompt.give_back(first)
         wait_until(lambda: drv.app.prompt.buffer.text == first + "\n\n" + second)
         assert drv.app.compose(drv.app.prompt.buffer.text)[0] == "first\n" * 30 + "\n\n" + "second\n" * 30
-        drv.send("\x03")
         drv.quit()
     finally:
         srv.close()
@@ -132,7 +130,7 @@ def test_vi_word_delete_and_put_preserve_a_paste_and_the_next_token(tmp_path, ke
         wait_until(lambda: buffer.text == " " + other)
         drv.send('"ap' if keys.startswith('"') else "p")
         wait_until(lambda: buffer.text == " " + token + other)
-        drv.send("\x03")
+        drv.send("\x1b\x1b")
         wait_until(lambda: not buffer.text)
         drv.quit()
     finally:
@@ -146,7 +144,6 @@ def test_unknown_commands_with_arguments_stay_in_the_input_and_do_not_call_the_m
         drv.send("\x1b[200~" + text + "\x1b[201~\r")
         wait_until(lambda: "No command " in drv.out and drv.app.prompt.buffer.text == text)
         assert not srv.requests and drv.app.turns_started == 0
-        drv.send("\x03")
         drv.quit()
     finally:
         srv.close()
@@ -211,7 +208,7 @@ def test_a_failed_request_returns_all_pending_messages_before_the_draft_and_clea
         wait_until(lambda: drv.app.prompt.buffer.text == expected, timeout=3)
         assert not drv.app.queued and not drv.app.agent.take_inbox()
         assert "back in the input" in drv.out
-        drv.send("\x03")
+        drv.send("\x1b\x1b")
         wait_until(lambda: drv.app.prompt.buffer.text == "")
         drv.turn("RECOVER")
         assert len(requests) == 2

@@ -30,8 +30,8 @@ def test_quitting_gives_the_terminal_back_as_it_was(started):
     # prints mouse movements as text.
     started.wait_for("Ask anything")
     started.send("hi\r")
-    started.wait_for("Worked for")                         # Ctrl-D quits only once the turn is over
-    started.send("\x04")
+    started.wait_for("Worked for")
+    started.send("/quit\r")
     assert started.wait_exit() == 0
     assert started.mode(1049) is False                      # the alternate screen is left
     assert started.mode(7) is True                          # lines wrap again
@@ -55,14 +55,17 @@ def test_shortcuts_can_be_paged_in_a_small_terminal(tmp_path, isolated_home):
         term.wait_for("Ask anything")
         # A full redraw makes text contiguous in the PTY stream instead of cursor-positioned patches.
         term.send("?\x0c")
-        term.wait_for("1/3 · ↑↓ more · esc close")
+        term.wait_for("1/4 · ↑↓ more · esc close")
         term.send("\x1b[6~\x0c")
-        term.wait_for("2/3")
+        term.wait_for("2/4")
         term.send("\x1b[B\x0c")
-        term.wait_for("3/3")
+        term.wait_for("3/4")
         term.wait_for("ctrl+d")
-        term.send("\x1b")
-        term.send("\x04")
+        term.send("\x1b[B\x0c")
+        term.wait_for("4/4")
+        term.wait_for("ctrl+c")
+        term.send("\x1b\x0c")  # redraw separates Escape from the slash in /quit
+        term.send("/quit\r")
         assert term.wait_exit() == 0
         assert term.mode(1049) is False and term.mode(7) is True
     finally:
@@ -80,7 +83,7 @@ def test_small_terminal_setup_reaches_every_choice_and_shows_how_to_cancel(tmp_p
         term.wait_for("❯ Another service")
         term.send("\x1b")
         term.wait_for("Ask anything")
-        term.send("\x04")
+        term.send("/quit\r")
         assert term.wait_exit() == 0 and "Traceback" not in term.text
     finally:
         term.close()
@@ -99,7 +102,7 @@ def test_a_task_after_freehand_is_the_first_message(tmp_path, isolated_home):
         term.wait_for("on it")
         term.wait_for("Worked for")
         term.wait_for("Ask anything")
-        term.send("\x04")
+        term.send("/quit\r")
         assert term.wait_exit() == 0
     finally:
         term.close()

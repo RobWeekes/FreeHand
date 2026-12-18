@@ -537,17 +537,35 @@ def test_undo_asks_with_keeping_the_files_first(tmp_path):
         srv.close()
 
 
-def test_ctrl_d_while_the_model_works_asks_in_a_flash_not_in_the_conversation(tmp_path):
+def test_redraw_and_copy_do_not_interrupt_a_running_turn(tmp_path, monkeypatch):
+    copied = []
+    monkeypatch.setattr(tui, "copy_to_clipboard", lambda text, output: copied.append(text))
     srv, drv = started(tmp_path, [[call("bash", 1, command="echo $$ > pid; sleep 30")]])
     try:
         drv.send("work\r")
         wait_until(lambda: (tmp_path / "pid").exists(), what="the command")
-        drv.send("\x04")
-        wait_until(lambda: "Ctrl-D again" in drv.app.prompt.flash_text, what="the flash")
-        assert "The model is working" not in drv.out and drv.app.busy
-        drv.send("\x04")                                                   # again: it stops and quits
-        drv.thread.join(30)
-        assert drv.rc == 0
+        drv.send("draft\x04\x01\x03\x03!")  # redraw, select all, copy, copy without selection, type
+        wait_until(lambda: drv.app.prompt.buffer.text == "draft!")
+        assert copied == ["draft"] and drv.app.busy
+        drv.send("\x1b")
+        drv.wait_idle()
+        drv.quit()
+    finally:
+        srv.close()
+
+
+def test_paste_shortcuts_undo_and_redo_edit_the_draft(tmp_path, monkeypatch):
+    monkeypatch.setattr(inputs, "clipboard_content", lambda: "café")
+    srv, drv = started(tmp_path, [])
+    try:
+        buffer = drv.app.prompt.buffer
+        drv.send("\x16\x1bv")  # Ctrl-V, Alt-V
+        wait_until(lambda: buffer.text == "cafécafé")
+        drv.send("\x1a")  # Ctrl-Z
+        wait_until(lambda: buffer.text == "café")
+        drv.send("\x19")  # Ctrl-Y
+        wait_until(lambda: buffer.text == "cafécafé")
+        drv.quit()
     finally:
         srv.close()
 
@@ -774,7 +792,7 @@ def test_resume_lists_this_folder_then_every_folder_and_renames_and_deletes(tmp_
         drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
         drv.send("/resume\r")
         asked(drv, "Resume a session")
-        drv.send("\x01")                                                   # Ctrl-A: every folder's
+        drv.send("\x1bOQ")                                                 # F2: every folder's
         asked(drv, "Resume a session · every folder")
         drv.send("\x12")                                                   # Ctrl-R: rename it
         asked(drv, "Rename the session")
@@ -790,7 +808,7 @@ def test_resume_lists_this_folder_then_every_folder_and_renames_and_deletes(tmp_
         back(drv)
         drv.send("/resume\r")
         asked(drv, "Resume a session")
-        drv.send("\x04")                                                   # Ctrl-D: delete, asked first
+        drv.send("\x1b[19~")                                               # F8: delete, asked first
         asked(drv, "Delete “renamed here”?")
         drv.send("\x1b[B\r")
         said(drv, "No earlier sessions.")                                    # that was the only one

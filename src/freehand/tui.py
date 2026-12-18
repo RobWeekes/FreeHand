@@ -53,7 +53,8 @@ SHORTCUTS = [("/", "commands"), ("@", "mention a file"), ("!", "shell command"),
              ("ctrl+g", "edit in $EDITOR"), ("alt+p", "switch model"),
              ("esc", "stop the model"), ("esc esc", "rewind, or clear"), ("ctrl+o", "command output"),
              ("ctrl+v", "paste; alt+v too"), ("pgup pgdn", "scroll"), ("ctrl+f", "search"),
-             ("alt+↑ ↓", "your messages"), ("ctrl+l", "redraw"), ("ctrl+d", "quit")]
+             ("alt+↑ ↓", "your messages"), ("ctrl+d/l", "redraw"), ("/quit", "quit"),
+             ("ctrl+z", "undo"), ("ctrl+y", "redo"), ("ctrl+a", "select all"), ("ctrl+c", "copy")]
 MENU_ROWS = 8
 OSC = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 # Shift-, Ctrl- and Alt-Enter as terminals that tell them apart send them (CSI u, xterm's modifyOtherKeys): insert a
@@ -810,14 +811,12 @@ class InputArea:
         self.finding: str | None = None        # Ctrl-F: "typing" the query, or "moving" between its matches
         self.found = (0, 0)                    # (which match, how many)
         self.left = ""                         # what was in the input when Ctrl-R left it
-        self.last_ctrl_d = 0.0
         self.menu: list[tuple[str, str, str]] = []      # (text to insert, label, description)
         self.menu_at = 0
         self.menu_closed = False
         self.help = False
         self.help_page = 0
         self.flash_text, self.flash_until = "", 0.0
-        self.last_ctrl_c = 0.0
         self.last_esc = 0.0
         self.slam: meter.Slam | None = None
         self.bar_origin = (0, 12)                          # where the footer's bar is: (column, cells)
@@ -960,7 +959,7 @@ class InputArea:
         threading.Thread(target=tick, daemon=True).start()
 
     def clear_input(self) -> None:
-        """Esc Esc or Ctrl-C on what is typed: cleared, not lost; ↑ brings it back, as it does a sent message."""
+        """Esc Esc on what is typed: cleared, not lost; ↑ brings it back, as it does a sent message."""
         self.buffer.history.append_string(self.buffer.text)
         self.buffer.reset()
         self.flash("Cleared · ↑ brings it back", 2.0)
@@ -1153,11 +1152,29 @@ class InputArea:
             text = self.buffer.text
             self.buffer.restore_document(Document(text[:start] + text[end:], start))
 
-        @kb.add("c-z")
+        @kb.add("c-z", save_before=lambda _: False)
         def _(event: Any) -> None:
-            # to the shell, as every terminal program goes (`fg` brings it back); it put a ^Z in the input
-            if hasattr(__import__("signal"), "SIGTSTP"):
-                event.app.suspend_to_background()
+            event.current_buffer.undo()
+
+        @kb.add("c-y", save_before=lambda _: False)
+        def _(event: Any) -> None:
+            event.current_buffer.redo()
+
+        @kb.add("c-a", save_before=lambda _: False)
+        def _(event: Any) -> None:
+            buf = event.current_buffer
+            if buf.text:
+                buf.cursor_position = 0
+                buf.start_selection()
+                buf.cursor_position = len(buf.text)
+
+        @kb.add("c-c", eager=True, save_before=lambda _: False)
+        def _(event: Any) -> None:
+            buf = event.current_buffer
+            if buf.selection_state:
+                data = buf.copy_selection()
+                event.app.clipboard.set_data(data)
+                copy_to_clipboard(data.text, event.app.output)
 
         @kb.add("c-g", filter=~menu & typing)
         @kb.add("c-x", "c-e", filter=~menu & typing)
@@ -1198,31 +1215,6 @@ class InputArea:
                 self.left = self.buffer.text
                 self.app.exit(result=MODEL)
 
-        @kb.add("c-c")
-        def _(event: Any) -> None:
-            if self.finding:
-                self.end_find()
-            elif self.host.busy:
-                self.host.interrupt()
-            elif self.buffer.text:
-                self.clear_input()
-            elif time.time() - self.last_ctrl_c < 1.5:
-                self.app.exit(exception=EOFError())
-            else:
-                self.last_ctrl_c = time.time()
-                self.flash("Press Ctrl-C again to quit", 1.5)
-
-        @kb.add("c-d", filter=typing)
-        def _(event: Any) -> None:
-            if self.buffer.text:
-                self.buffer.delete(1)
-            elif self.host.busy and time.time() - self.last_ctrl_d > 3.0:
-                # said here, not in the conversation: it is about this key, not about the work
-                self.last_ctrl_d = time.time()
-                self.flash("The model is working: Esc stops the turn; Ctrl-D again stops it and quits", 3.0)
-            else:
-                self.app.exit(exception=EOFError())
-
         @kb.add("?", filter=empty & typing & ~Condition(lambda: self.vim and not vi_insert()))
         def _(event: Any) -> None:
             self.help = not self.help
@@ -1247,7 +1239,8 @@ class InputArea:
         def _(event: Any) -> None:
             self.host.expand_last()
 
-        @kb.add("c-l")
+        @kb.add("c-d", save_before=lambda _: False)
+        @kb.add("c-l", save_before=lambda _: False)
         def _(event: Any) -> None:
             event.app.renderer.clear()                  # whatever drew over the screen (a crash, another program)
             event.app.invalidate()
@@ -1576,6 +1569,7 @@ def picker_body(title: str, rows: list[tuple[str, str]], shown: list[int], at: i
 def _modal(parts: list[Any], kb: KeyBindings, *, style: Any, input: Any, output: Any, log: ScreenLog | None,
            focus: Any = None, refresh: float | None = None) -> Application[Any]:
     """One question on the screen in place of the input: under the log on the full screen, else where the input was."""
+    @kb.add("c-d")
     @kb.add("c-l")
     def _(event: Any) -> None:
         event.app.renderer.clear()
@@ -1661,9 +1655,6 @@ def select(title: str, rows: list[tuple[str, str]], *, style: Any, subtitle: str
     def _(event: Any) -> None:
         event.app.exit(result=None)
 
-    if "c-d" not in (actions or {}):
-        kb.add("c-d")(lambda event: event.app.exit(result=None))
-
     @kb.add("backspace")
     def _(event: Any) -> None:
         state["filter"] = state["filter"][:-1]
@@ -1724,7 +1715,6 @@ def ask(title: str, *, style: Any, subtitle: str = "", default: str = "", input:
     # eager: the line editor's Alt bindings made a lone Esc wait a second for the key after it
     @kb.add("escape", eager=True)
     @kb.add("c-c")
-    @kb.add("c-d")
     def _(event: Any) -> None:
         event.app.exit(result=None)
 
@@ -1779,7 +1769,6 @@ def wait(label: str, work: Callable[[], Any], *, style: Any, input: Any = None, 
 
     @kb.add("escape", eager=True)
     @kb.add("c-c")
-    @kb.add("c-d")
     def _(event: Any) -> None:
         event.app.exit(result=False)
 

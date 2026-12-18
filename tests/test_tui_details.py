@@ -129,7 +129,7 @@ def test_esc_esc_clears_the_input_and_up_brings_it_back(tmp_path):
         wait_until(lambda: buffer.text == "", what="the input to clear")
         drv.send("\x1b[A")                                          # ↑
         wait_until(lambda: buffer.text == "half a thought", what="the cleared text to come back")
-        drv.send("\x1b")                                            # Ctrl-D quits only an empty input
+        drv.send("\x1b")
         time.sleep(0.3)
         drv.send("\x1b")
         wait_until(lambda: buffer.text == "", what="the input to clear")
@@ -154,7 +154,7 @@ def test_messages_a_stop_left_unsent_go_back_into_the_input_before_what_is_typed
         drv.wait_idle()
         wait_until(lambda: buffer.text == "and then this\n\ntyped meanwhile", what="the message to come back")
         assert "back in the input" in drv.out
-        drv.send("\x1b")                                            # Ctrl-D quits only an empty input
+        drv.send("\x1b")
         time.sleep(0.3)
         drv.send("\x1b")
         wait_until(lambda: buffer.text == "", what="the input to clear")
