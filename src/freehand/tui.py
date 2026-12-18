@@ -15,6 +15,7 @@ import re
 import textwrap
 import threading
 import time
+from functools import lru_cache
 from typing import Any, Callable, Protocol
 
 from prompt_toolkit.application import Application
@@ -546,20 +547,19 @@ class LogConsole:
             self.log.splice(self.starts[n], "".join(texts), whole=n == 0 and not preserve_view)
 
 
-def _rounded_thumb(color: str, top: bool, bottom: bool) -> Fragments:
-    """One Windows Terminal row: a 10-pixel thumb centred over two 10x20 cells."""
-    rgb = ";".join(str(round(c * 100 / 255)) for c in bytes.fromhex(color))
+@lru_cache(maxsize=8)
+def _scrollbar_image(ink: str, half_width: int, top: bool, bottom: bool) -> str:
+    """Centre the rail and every part of the thumb on the boundary between two 10x20 Windows Terminal cells."""
     # Trim just the two outermost scanlines. Sixel packs six vertical pixels per character, low bit first.
     inset = ([2, 1] if top else [0, 0]) + [0] * 16 + ([1, 2] if bottom else [0, 0])
     bands = []
     for y in range(0, 20, 6):
         band = inset[y:y + 6]
-        masks = [sum(1 << bit for bit, margin in enumerate(band) if margin <= x < 10 - margin) for x in range(10)]
-        bands.append("?????" + "".join(chr(63 + mask) for mask in masks))
-    image = f"\x1b[2D\x1bP7;1q#0;2;{rgb}#0{'-'.join(bands)}\x1b\\\x1b[2C"
-    # Draw after the two cells are cleared. Distinct styles make prompt_toolkit repaint changed images on scroll.
-    style = f"class:accent.thumb-{int(top)}{int(bottom)}"
-    return [(style, "   "), ("[ZeroWidthEscape]", image), (style, " ")]
+        half = "".join(chr(63 + sum(1 << bit for bit, margin in enumerate(band) if x >= margin))
+                       for x in range(half_width))
+        padding = "?" * (10 - half_width)
+        bands.append(padding + half + half[::-1] + padding)
+    return f"\x1b[2D\x1bP7;1q{ink}{'-'.join(bands)}\x1b\\\x1b[2C"
 
 
 class LogScrollbar(UIControl):
@@ -586,19 +586,23 @@ class LogScrollbar(UIControl):
         self.travel = height - self.size
         self.start = self.travel * top / (total - height)
         start, size = round(self.start), self.size
-        accent = None
+        rail_ink = None
         if log.sixel and width >= self.width:
-            color = get_app().renderer.style.get_attrs_for_style_str("class:accent").color
+            color = get_app().renderer.style.get_attrs_for_style_str("class:rule").color
             if color and re.fullmatch(r"[0-9a-fA-F]{6}", color):
-                accent = color
+                rgb = ";".join(str(round(c * 100 / 255)) for c in bytes.fromhex(color))
+                rail_ink = f"#0;2;{rgb}#0"
 
         def line(row: int) -> Fragments:
-            if not start <= row < start + size:
-                return [("class:rule", " ▕▏ ")]
+            thumb = start <= row < start + size
+            if not rail_ink:
+                return [("fg:#AF87FF", " ▐▌ ")] if thumb else [("class:rule", " ▕▏ ")]
             first, last = row == start, row == start + size - 1
-            if accent and (first or last):
-                return _rounded_thumb(accent, first, last)
-            return [("class:accent", " ▐▌ ")]
+            # Windows Terminal's xterm palette entry 141 is exactly #AF87FF; Sixel RGB percentages round it.
+            image = _scrollbar_image("#141" if thumb else rail_ink, 5 if thumb else 1, first, last)
+            # Clear both cells before drawing. Different styles tell prompt_toolkit when an image changed.
+            style = f"class:accent.thumb-{int(first)}{int(last)}" if thumb else "class:rule.rail"
+            return [(style, "   "), ("[ZeroWidthEscape]", image), (style, " ")]
 
         return UIContent(line_count=height, get_line=line)
 

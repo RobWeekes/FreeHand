@@ -700,44 +700,49 @@ def test_log_scrollbar_tracks_the_view_and_keeps_dragging_over_text(column):
     assert log.offset == 3
 
 
-@pytest.mark.parametrize("lines", [35, 100])
-def test_windows_scrollbar_rounds_only_the_outer_corners(lines):
+@pytest.mark.parametrize("lines,size,step", [(20, 5, 2), (35, 3, 4), (100, 1, 10)])
+def test_windows_scrollbar_has_one_center_and_uniform_purple_edges(lines, size, step):
     class Output(Sized):
         def write_raw(self, text):
             images.append(text)
 
-    def widths(image):
-        # Decode the emitted Sixel to check the silhouette, not just the drawing commands.
-        prefix, suffix = "\x1b[2D\x1bP7;1q#0;2;64;55;100#0", "\x1b\\\x1b[2C"
+    def pixels(image):
+        # Compare all pixels, including the transparent margins and the joins between terminal rows.
+        prefix, suffix = "\x1b[2D\x1bP7;1q", "\x1b\\\x1b[2C"
         assert image.startswith(prefix) and image.endswith(suffix)
-        bands = image[len(prefix):-len(suffix)].split("-")
+        content = image[len(prefix):-len(suffix)]
+        ink = "#141" if content.startswith("#141") else "#0;2;33;33;36#0"
+        assert content.startswith(ink)
         rows = []
-        for band in bands:
+        for band in content[len(ink):].split("-"):
             for bit in range(6):
-                pixels = [x for x, c in enumerate(band) if (ord(c) - 63) & (1 << bit)]
-                half = len(pixels) // 2
-                assert pixels == list(range(10 - half, 10 + half))
-                rows.append(len(pixels))
-        assert rows[20:] == [0] * 4
-        return rows[:20]
+                rows.append("".join("#" if (ord(c) - 63) & (1 << bit) else "." for c in band))
+        assert rows[20:] == ["." * 20] * 4
+        return ink, rows[:20]
 
     images = []
     log = tui.ScreenLog()
     log.write("line\n" * lines)
-    log.enable_sixel()
     with create_pipe_input() as inp:
         app = Application(layout=Layout(log.window()), full_screen=True, style=style.pt_style(DARK),
                           input=inp, output=Output(80, 10))
         with set_app(app):
             app.renderer.render(app, app.layout)
-            expected = [[6, 8] + [10] * 18, [10] * 18 + [8, 6]] if lines == 35 else [[6, 8] + [10] * 16 + [8, 6]]
-            assert [widths(image) for image in images] == expected
+            assert not images
+            log.enable_sixel()
+            app.renderer.render(app, app.layout)
+            rail = ("#0;2;33;33;36#0", [".........##........."] * 20)
+            edge = [".......######.......", "......########......"]
+            rows = edge + [".....##########....."] * (20 * size - 4) + edge[::-1]
+            thumb = [("#141", rows[y:y + 20]) for y in range(0, len(rows), 20)]
+            assert [pixels(image) for image in images] == [rail] * (10 - size) + thumb
             images.clear()
             app.renderer.render(app, app.layout)
             assert not images
-            log.scroll(12)
+            log.scroll(step)
             app.renderer.render(app, app.layout)
-            assert [widths(image) for image in images] == expected
+            changed = thumb if size == 1 else [thumb[0], thumb[1], thumb[-1]]
+            assert [pixels(image) for image in images] == changed + [rail]
 
 
 @pytest.mark.parametrize("up", [True, False])
@@ -780,7 +785,7 @@ def test_log_scrollbar_drag_keeps_the_exact_grab_position():
     body, rail = log.window().children
     body.content.create_content(76, 10)
     bar = rail.content.create_content(4, 10)
-    row = next(i for i in range(bar.line_count) if bar.get_line(i)[0][0] == "class:accent")
+    row = next(i for i in range(bar.line_count) if bar.get_line(i)[0][0] == "fg:#AF87FF")
 
     def mouse(action, x, y):
         rail.content.mouse_handler(MouseEvent(Point(x, y), action, MouseButton.LEFT, frozenset()))
