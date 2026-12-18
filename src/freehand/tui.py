@@ -10,6 +10,7 @@ moves back.
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import re
 import textwrap
@@ -592,6 +593,7 @@ class LogScrollbar(UIControl):
         self.start = 0.0
         self.row = self.size = self.travel = self.target = 0
         self.pan: asyncio.Task[None] | None = None
+        self.pan_view = (0, 0, 0)
 
     def create_content(self, width: int, height: int) -> UIContent:
         log = self.control.log
@@ -638,7 +640,7 @@ class LogScrollbar(UIControl):
             self.grab = row - self.start
         else:  # Clicking the track centres the thumb there, ready to drag.
             self.grab = self.size // 2
-            self.seek(row - self.grab, smooth=False)
+            self.seek(row - self.grab)
 
     def drag(self, row: int) -> None:
         if self.grab is None or not self.travel or row == self.row:
@@ -650,43 +652,70 @@ class LogScrollbar(UIControl):
             pos = self.travel
         else:
             pos = row - self.grab
-        self.seek(pos, smooth=True)
+        self.seek(pos)
 
-    def seek(self, pos: float, *, smooth: bool) -> None:
-        pos = min(self.travel, max(0, pos))
+    def seek(self, pos: float) -> None:
+        fraction = min(self.travel, max(0, pos)) / self.travel
+        self.pan_to(lambda limit, _: round(limit * fraction))
+
+    def scroll(self, lines: int) -> None:
+        # A burst of wheel reports must add to the destination, not the partially animated view.
+        self.pan_to(lambda _, pending: pending - lines)
+
+    def pan_to(self, destination: Callable[[int, int], int]) -> None:
         log = self.control.log
         app = get_app()
         with log.lock:
             limit = max(0, log._count() - log.height)
-            self.target = round(limit * pos / self.travel)
-            if smooth and app.is_running:
-                if self.pan is None or self.pan.done():
-                    top = max(0, limit - log.offset)
-                    self.pan = app.create_background_task(self.pan_to_target(app, top, log.height))
+            top = max(0, limit - log.offset)
+            view = (log.width, log.height, top)
+            panning = self.pan is not None and not self.pan.done() and self.pan_view == view
+            self.target = min(limit, max(0, destination(limit, self.target if panning else top)))
+            if panning:
+                return
+            self.stop_pan()
+            if top == self.target:
+                return
+            if app.is_running:
+                self.pan_view = view
+                self.pan = app.create_background_task(self.pan_to_target(app, view))
                 return
             log.offset = limit - self.target
         log.on_change()
 
-    async def pan_to_target(self, app: Application[Any], top: int, height: int) -> None:
-        # The terminal gives us whole mouse rows, each of which can span many log lines.
+    async def pan_to_target(self, app: Application[Any], view: tuple[int, int, int]) -> None:
         log = self.control.log
-        goal, frames = -1, 0
+        width, height, shown = view
+        lead = position = float(shown)
+        clock = asyncio.get_running_loop().time
+        last = clock()
         while True:
+            await asyncio.sleep(1 / 60)
+            now = clock()
+            blend = 1 - math.exp(-min(now - last, 1 / 30) / 0.04)
+            last = now
             with log.lock:
                 limit = max(0, log._count() - height)
-                if log.height != height or top != max(0, limit - log.offset):
+                if (log.width, log.height, max(0, limit - log.offset)) != self.pan_view:
                     return  # A resize or another scroll took over.
-                if goal != self.target:
-                    goal, frames = self.target, 5
-                target = min(goal, limit)
-                top += round((target - top) / frames)
-                log.offset = limit - top
-            log.on_change()
-            app.invalidate()
-            if top == target:
+                target = min(self.target, limit)
+                # Ease in and out without restarting for every mouse report. Keep sub-line progress and
+                # bring the lead back in range if the pointer reverses, so the view never overshoots.
+                low, high = sorted((position, target))
+                lead = min(high, max(low, lead))
+                lead += (target - lead) * blend
+                position += (lead - position) * blend
+                top = round(position)
+                changed = top != shown
+                if changed:
+                    log.offset = limit - top
+                    shown = top
+                    self.pan_view = (width, height, shown)
+            if changed:
+                log.on_change()
+                app.invalidate()
+            if shown == target:
                 return
-            frames -= 1
-            await asyncio.sleep(1 / 60)
 
     def stop_pan(self) -> None:
         if self.pan is not None:
@@ -714,11 +743,9 @@ class LogControl(UIControl):
         # A drag can cross from the scrollbar into the text or vice versa.
         kind, at = mouse_event.event_type, mouse_event.position
         if kind == MouseEventType.SCROLL_UP:
-            self.bar.stop_pan()
-            self.log.scroll(3)
+            self.bar.scroll(3)
         elif kind == MouseEventType.SCROLL_DOWN:
-            self.bar.stop_pan()
-            self.log.scroll(-3)
+            self.bar.scroll(-3)
         elif kind == MouseEventType.MOUSE_DOWN and mouse_event.button == MouseButton.LEFT:
             self.bar.stop_pan()
             self.bar.grab = None

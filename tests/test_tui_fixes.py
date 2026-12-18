@@ -777,11 +777,15 @@ def test_windows_scrollbar_has_one_center_and_uniform_purple_edges(lines, size, 
             assert [frame[1:] for frame in row_draws(glyphs)] == changed + [track]
 
 
-@pytest.mark.parametrize("up", [True, False])
-def test_log_scrollbar_drag_pans_through_intermediate_views(up):
-    start, end = (0, 100) if up else (900, 800)
-    first, second = (10, 9) if up else (1, 2)
-
+@pytest.mark.parametrize("gesture, start, end, min_views", [
+    ("\x1b[<0;80;10M\x1b[<32;50;9M\x1b[<0;50;9m", 0, 100, 4),      # drag and release over the text
+    ("\x1b[<0;80;1M\x1b[<32;50;2M\x1b[<0;50;2m", 900, 800, 4),
+    ("\x1b[<0;80;1M\x1b[<0;80;1m", 0, 900, 6),                       # long click on the track, then release
+    ("\x1b[<0;80;10M\x1b[<0;80;10m", 900, 0, 6),
+    ("\x1b[<64;80;5M" * 4, 0, 12, 4),                                   # wheel events arriving in one read
+    ("\x1b[<65;50;5M" * 4, 900, 888, 4),
+], ids=["drag-up", "drag-down", "track-up", "track-down", "wheel-up", "wheel-down"])
+def test_log_scrollbar_pans_through_intermediate_views(gesture, start, end, min_views):
     async def run():
         log = tui.ScreenLog()
         log.write("line\n" * 910)
@@ -797,17 +801,40 @@ def test_log_scrollbar_drag_pans_through_intermediate_views(up):
                     app.exit()
 
             app.after_render += rendered
-
-            def drag():
-                # Move one row from the thumb, then release over the text.
-                inp.send_text(f"\x1b[<0;80;{first}M\x1b[<32;50;{second}M\x1b[<0;50;{second}m")
-
-            await asyncio.wait_for(app.run_async(pre_run=drag), timeout=5)
+            await asyncio.wait_for(app.run_async(pre_run=lambda: inp.send_text(gesture)), timeout=5)
         return seen
 
     seen = asyncio.run(run())
-    assert seen == sorted(seen, reverse=not up) and seen[0] == start and seen[-1] == end
-    assert len(set(seen)) >= 4
+    assert seen == sorted(seen, reverse=end < start) and seen[0] == start and seen[-1] == end
+    assert len(set(seen)) >= min_views
+
+
+def test_log_scrollbar_reverses_a_drag_before_reaching_its_first_target():
+    async def run():
+        log = tui.ScreenLog()
+        log.write("line\n" * 910)
+        with create_pipe_input() as inp:
+            app = Application(layout=Layout(log.window()), full_screen=True, mouse_support=True,
+                              input=inp, output=Sized(80, 10))
+            seen = []
+
+            def rendered(_):
+                seen.append(log.offset)
+                if not app.is_done and log.offset > 0 and seen[-2] == 0:
+                    # Reverse while the view is still heading for the top.
+                    inp.send_text("\x1b[<32;80;10M\x1b[<0;80;10m")
+                if log.offset == 0 and max(seen) > 0 and not app.is_done:
+                    app.exit()
+
+            app.after_render += rendered
+            await asyncio.wait_for(app.run_async(pre_run=lambda: inp.send_text("\x1b[<0;80;10M\x1b[<32;80;1M")),
+                                   timeout=5)
+        return seen
+
+    seen = asyncio.run(run())
+    peak = seen.index(max(seen))
+    assert 0 < seen[peak] < 900 and seen[-1] == 0
+    assert seen[:peak] == sorted(seen[:peak]) and seen[peak:] == sorted(seen[peak:], reverse=True)
 
 
 def test_log_scrollbar_drag_keeps_the_exact_grab_position():
