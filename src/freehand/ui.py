@@ -1669,6 +1669,8 @@ class Interactive:
             # Replies can arrive between prompts too; cooked mode would echo them into the conversation.
             with self.pt_input.raw_mode():
                 try:
+                    if self.log is not None:
+                        self.terminal_theme.probe_windows_sixel(self.log.enable_sixel)
                     self.terminal_theme.set_auto(self.theme_setting not in style.PALETTES)
                     return self.loop(patch_stdout)
                 finally:

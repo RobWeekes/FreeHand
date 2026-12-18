@@ -39,7 +39,7 @@ def test_background_replies(reply, expected):
 
 
 @pytest.mark.parametrize("report", ["\x1b[?997;2n", "\x1b[?2031;2$y", "\x1b]11;rgb:ffff/ffff/ffff\x1b\\",
-                                    "\x1b]11;rgb:0/0/0\x07"])
+                                    "\x1b]11;rgb:0/0/0\x07", "\x1b[?61;4;6;7;14;21;22;23;24;28;32;42c"])
 def test_reports_can_split_at_every_byte_without_becoming_keys(report):
     for split in range(len(report) + 1):
         keys, reports = [], []
@@ -112,6 +112,23 @@ def test_negotiation_and_cleanup_restore_the_original_mode(mode, subscribes, own
     monitor.close()
     assert inp.vt100_parser is original
     assert output.writes.count("\x1b[?2031l") == (2 if owns else 0)
+
+
+@pytest.mark.parametrize("attrs,enabled", [("61;4;6;7;14;21;22;23;24;28;32;42", True), ("61;6;7;14", False),
+                                           ("64;4;6;7;14", False)])
+def test_only_windows_terminal_with_sixel_enables_graphical_scrollbar(monkeypatch, attrs, enabled):
+    monkeypatch.setenv("WT_SESSION", "test")
+    for var in ("TMUX", "STY"):
+        monkeypatch.delenv(var, raising=False)
+    keys, output, log = [], Output(), tui.ScreenLog()
+    inp = SimpleNamespace(vt100_parser=Vt100Parser(keys.append))
+    monitor = TerminalTheme(inp, output, lambda name: None)
+    monitor.probe_windows_sixel(log.enable_sixel)
+    assert output.writes == ["\x1b[c"] and not log.sixel
+    inp.vt100_parser.feed(f"\x1b[?{attrs}cdraft")
+    assert log.sixel is enabled
+    assert "".join(key.data for key in keys) == "draft"
+    monitor.close()
 
 
 def test_late_capability_reply_does_not_override_explicit_theme():

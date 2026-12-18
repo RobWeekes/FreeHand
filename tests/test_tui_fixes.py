@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 from prompt_toolkit.application import Application
+from prompt_toolkit.application.current import set_app
 from prompt_toolkit.data_structures import Point, Size
 from prompt_toolkit.document import Document
 from prompt_toolkit.history import InMemoryHistory
@@ -683,11 +684,11 @@ def test_log_scrollbar_tracks_the_view_and_keeps_dragging_over_text(column):
     assert not draw()
     for i in range(50):
         r.c.print(f"line {i}")
-    assert draw(height=15) == [" ▕▏ "] * 11 + [" 🭇🬼 ", " ▐▌ ", " ▐▌ ", " 🭢🭗 "]
-    assert draw() == [" ▕▏ "] * 8 + [" 🭇🬼 ", " 🭢🭗 "]
+    assert draw(height=15) == [" ▕▏ "] * 11 + [" ▐▌ "] * 4
+    assert draw() == [" ▕▏ "] * 8 + [" ▐▌ "] * 2
     mouse(MouseEventType.MOUSE_DOWN, 0)
     mouse(MouseEventType.MOUSE_UP, 0)
-    assert draw() == [" 🭇🬼 ", " 🭢🭗 "] + [" ▕▏ "] * 8 and log.top == 0
+    assert draw() == [" ▐▌ "] * 2 + [" ▕▏ "] * 8 and log.top == 0
     assert draw(60, 6) == [" ▐▌ "] + [" ▕▏ "] * 5 and log.top == 0
     mouse(MouseEventType.MOUSE_DOWN, 0)
     mouse(MouseEventType.MOUSE_MOVE, 3, body)
@@ -697,6 +698,46 @@ def test_log_scrollbar_tracks_the_view_and_keeps_dragging_over_text(column):
     assert log.offset == 0 and log.sel is None and not copied
     mouse(MouseEventType.SCROLL_UP, 2)
     assert log.offset == 3
+
+
+@pytest.mark.parametrize("lines", [35, 100])
+def test_windows_scrollbar_rounds_only_the_outer_corners(lines):
+    class Output(Sized):
+        def write_raw(self, text):
+            images.append(text)
+
+    def widths(image):
+        # Decode the emitted Sixel to check the silhouette, not just the drawing commands.
+        prefix, suffix = "\x1b[2D\x1bP7;1q#0;2;64;55;100#0", "\x1b\\\x1b[2C"
+        assert image.startswith(prefix) and image.endswith(suffix)
+        bands = image[len(prefix):-len(suffix)].split("-")
+        rows = []
+        for band in bands:
+            for bit in range(6):
+                pixels = [x for x, c in enumerate(band) if (ord(c) - 63) & (1 << bit)]
+                half = len(pixels) // 2
+                assert pixels == list(range(10 - half, 10 + half))
+                rows.append(len(pixels))
+        assert rows[20:] == [0] * 4
+        return rows[:20]
+
+    images = []
+    log = tui.ScreenLog()
+    log.write("line\n" * lines)
+    log.enable_sixel()
+    with create_pipe_input() as inp:
+        app = Application(layout=Layout(log.window()), full_screen=True, style=style.pt_style(DARK),
+                          input=inp, output=Output(80, 10))
+        with set_app(app):
+            app.renderer.render(app, app.layout)
+            expected = [[6, 8] + [10] * 18, [10] * 18 + [8, 6]] if lines == 35 else [[6, 8] + [10] * 16 + [8, 6]]
+            assert [widths(image) for image in images] == expected
+            images.clear()
+            app.renderer.render(app, app.layout)
+            assert not images
+            log.scroll(12)
+            app.renderer.render(app, app.layout)
+            assert [widths(image) for image in images] == expected
 
 
 @pytest.mark.parametrize("up", [True, False])

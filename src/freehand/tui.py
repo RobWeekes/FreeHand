@@ -176,6 +176,7 @@ class ScreenLog:
 
     def __init__(self, on_change: Callable[[], None] = lambda: None) -> None:
         self.lines: list[str] = [""]
+        self.sixel = False
         self.offset = 0                        # lines scrolled back from the newest
         self.page = 10
         self.top = 0                           # the log line at the pane's first row, as last drawn
@@ -192,6 +193,10 @@ class ScreenLog:
         self.found: Pos | None = None          # the match moved to last
         self.marks: Callable[[], list[int]] = lambda: []   # the lines your messages start on (LogConsole)
         self._pressed = (0.0, (-1, -1))        # the last press, to tell a double click
+
+    def enable_sixel(self) -> None:
+        self.sixel = True
+        self.on_change()
 
     # a file for rich's Console
     def write(self, text: str) -> int:
@@ -541,6 +546,22 @@ class LogConsole:
             self.log.splice(self.starts[n], "".join(texts), whole=n == 0 and not preserve_view)
 
 
+def _rounded_thumb(color: str, top: bool, bottom: bool) -> Fragments:
+    """One Windows Terminal row: a 10-pixel thumb centred over two 10x20 cells."""
+    rgb = ";".join(str(round(c * 100 / 255)) for c in bytes.fromhex(color))
+    # Trim just the two outermost scanlines. Sixel packs six vertical pixels per character, low bit first.
+    inset = ([2, 1] if top else [0, 0]) + [0] * 16 + ([1, 2] if bottom else [0, 0])
+    bands = []
+    for y in range(0, 20, 6):
+        band = inset[y:y + 6]
+        masks = [sum(1 << bit for bit, margin in enumerate(band) if margin <= x < 10 - margin) for x in range(10)]
+        bands.append("?????" + "".join(chr(63 + mask) for mask in masks))
+    image = f"\x1b[2D\x1bP7;1q#0;2;{rgb}#0{'-'.join(bands)}\x1b\\\x1b[2C"
+    # Draw after the two cells are cleared. Distinct styles make prompt_toolkit repaint changed images on scroll.
+    style = f"class:accent.thumb-{int(top)}{int(bottom)}"
+    return [(style, "   "), ("[ZeroWidthEscape]", image), (style, " ")]
+
+
 class LogScrollbar(UIControl):
     """The whole rail, including the padding, accepts clicks and drags."""
 
@@ -565,18 +586,19 @@ class LogScrollbar(UIControl):
         self.travel = height - self.size
         self.start = self.travel * top / (total - height)
         start, size = round(self.start), self.size
+        accent = None
+        if log.sixel and width >= self.width:
+            color = get_app().renderer.style.get_attrs_for_style_str("class:accent").color
+            if color and re.fullmatch(r"[0-9a-fA-F]{6}", color):
+                accent = color
 
         def line(row: int) -> Fragments:
             if not start <= row < start + size:
                 return [("class:rule", " ▕▏ ")]
-            # Filled bevels meet the half-blocks at full width without an outlined cap.
-            shape = "▐▌"
-            if size > 1:
-                if row == start:
-                    shape = "🭇🬼"
-                elif row == start + size - 1:
-                    shape = "🭢🭗"
-            return [("class:accent", f" {shape} ")]
+            first, last = row == start, row == start + size - 1
+            if accent and (first or last):
+                return _rounded_thumb(accent, first, last)
+            return [("class:accent", " ▐▌ ")]
 
         return UIContent(line_count=height, get_line=line)
 

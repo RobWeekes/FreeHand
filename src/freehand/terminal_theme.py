@@ -1,6 +1,7 @@
 """Terminal appearance reports share the keyboard's input stream, including while a picker is open."""
 from __future__ import annotations
 
+import os
 import re
 from typing import Any, Callable
 
@@ -10,10 +11,10 @@ from prompt_toolkit.output.plain_text import PlainTextOutput
 from freehand import style
 
 _REPORT = re.compile(r"\x1b\[\?997;([0-9;]*)n|\x1b\[\?2031;([0-9;]*)\$y|"
-                     r"\x1b\]11;([^\x07\x1b]*)(?:\x07|\x1b\\)")
-_STARTS = ("\x1b[?997;", "\x1b[?2031;", "\x1b]11;")
+                     r"\x1b\[\?([0-9;]+)c|\x1b\]11;([^\x07\x1b]*)(?:\x07|\x1b\\)")
+_STARTS = ("\x1b[?", "\x1b]11;")
 _PASTE = "\x1b[200~"
-_PARTIAL = re.compile(r"\x1b\[\?997;[0-9;]*|\x1b\[\?2031;[0-9;]*\$?|\x1b\]11;[^\x07\x1b]*\x1b?")
+_PARTIAL = re.compile(r"\x1b\[\?[0-9;]*|\x1b\[\?2031;[0-9;]*\$|\x1b\]11;[^\x07\x1b]*\x1b?")
 
 
 class ColorParser(Vt100Parser):
@@ -70,6 +71,7 @@ class TerminalTheme:
         self.auto = False
         self.mode: str | None = None
         self.owns_mode = False
+        self.sixel_ready: Callable[[], None] | None = None
         if self.original is not None:
             input.vt100_parser = ColorParser(self.original.feed_key_callback, self.report)
 
@@ -77,6 +79,12 @@ class TerminalTheme:
         if self.original is not None:
             self.output.write_raw(text)
             self.output.flush()
+
+    def probe_windows_sixel(self, ready: Callable[[], None]) -> None:
+        # WSL does not always inherit WT_SESSION. Don't assume the outer terminal speaks for a multiplexer.
+        if (os.getenv("WT_SESSION") or os.getenv("WSL_DISTRO_NAME")) and not (os.getenv("TMUX") or os.getenv("STY")):
+            self.sixel_ready = ready
+            self.write("\x1b[c")
 
     def set_auto(self, on: bool) -> None:
         if self.auto == on:
@@ -103,7 +111,13 @@ class TerminalTheme:
         self.write("\x1b]11;?\x1b\\")
 
     def report(self, match: re.Match[str]) -> None:
-        scheme, mode, background = match.groups()
+        scheme, mode, attributes, background = match.groups()
+        if attributes is not None:
+            # Windows Terminal's DA1 signature with extension 4 (Sixel) and its fixed 10x20 virtual cells.
+            if self.sixel_ready and attributes.startswith("61;4;6;7;"):
+                self.sixel_ready()
+            self.sixel_ready = None
+            return
         if mode is not None:
             if self.mode is None:                     # remember the original mode, not our own enablement
                 self.mode = mode
