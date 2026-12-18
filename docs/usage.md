@@ -76,6 +76,8 @@ input and a footer with the model, context use and cost.
 | Ctrl-G, Ctrl-X Ctrl-E | write the message in `$VISUAL` or `$EDITOR`; what is saved comes back to send |
 | Ctrl-Z, Ctrl-Y | undo or redo edits to the draft |
 | Ctrl-A, Ctrl-C | select the entire draft, or copy the selection to the clipboard |
+| Backspace, Delete | remove selected draft text, including text selected by dragging with mouse capture on |
+| Ctrl+Backspace | delete the previous word, or the selection if there is one |
 | Esc | stop the turn (the model call and the running command); the model keeps what it had written |
 | Esc Esc | clear the input (↑ brings it back), or rewind to before one of your messages |
 | Ctrl-V, Alt-V | paste an image, or text on WSL. Use Alt-V if the terminal intercepts Ctrl-V |
@@ -87,6 +89,9 @@ input and a footer with the model, context use and cost.
 Type `/` for commands and `@` for files (the model reads a file itself if it wants to). A long paste is shown
 collapsed. Start a line with `!` to run a command yourself and share its output with the model; `!!` runs it without
 sharing.
+
+If your terminal sends the same key code for Backspace and Ctrl+Backspace, use Ctrl-W to delete the previous word.
+Text selected by the terminal itself (with `/mouse off` or its selection modifier) cannot be edited this way.
 
 | Command | What it does |
 |---|---|

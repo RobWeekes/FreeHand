@@ -21,11 +21,14 @@ from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.clipboard import ClipboardData
 from prompt_toolkit.document import Document
 from prompt_toolkit.enums import EditingMode
-from prompt_toolkit.filters import Condition, vi_navigation_mode, vi_waiting_for_text_object_mode
+from prompt_toolkit.filters import (
+    Condition, emacs_insert_mode, has_selection, vi_insert_mode, vi_navigation_mode, vi_waiting_for_text_object_mode,
+)
 from prompt_toolkit.formatted_text import ANSI, to_formatted_text
 from prompt_toolkit.history import History
 from prompt_toolkit.input.ansi_escape_sequences import ANSI_SEQUENCES
 from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.key_binding.bindings.named_commands import get_by_name
 from prompt_toolkit.key_binding.bindings.vi import TextObjectType, create_operator_decorator, vi_register_names
 from prompt_toolkit.key_binding.vi_state import InputMode
 from prompt_toolkit.keys import Keys
@@ -54,13 +57,18 @@ SHORTCUTS = [("/", "commands"), ("@", "mention a file"), ("!", "shell command"),
              ("esc", "stop the model"), ("esc esc", "rewind, or clear"), ("ctrl+o", "command output"),
              ("ctrl+v", "paste; alt+v too"), ("pgup pgdn", "scroll"), ("ctrl+f", "search"),
              ("alt+↑ ↓", "your messages"), ("ctrl+d/l", "redraw"), ("/quit", "quit"),
-             ("ctrl+z", "undo"), ("ctrl+y", "redo"), ("ctrl+a", "select all"), ("ctrl+c", "copy")]
+             ("ctrl+z", "undo"), ("ctrl+y", "redo"), ("ctrl+a", "select all"), ("ctrl+c", "copy"),
+             ("ctrl+bksp", "delete word")]
 MENU_ROWS = 8
 OSC = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 # Shift-, Ctrl- and Alt-Enter as terminals that tell them apart send them (CSI u, xterm's modifyOtherKeys): insert a
 # new line. prompt_toolkit reads the xterm ones as a plain Enter, which sent a half-written message.
 for _mod in "235":
     ANSI_SEQUENCES[f"\x1b[13;{_mod}u"] = ANSI_SEQUENCES[f"\x1b[27;{_mod};13~"] = Keys.ControlJ
+# Keep the original bytes so the draft can tell modified Backspace from ordinary Backspace.
+CTRL_BACKSPACE = frozenset(f"\x1b[{code};5u" for code in (8, 127)) | {f"\x1b[27;5;{code}~" for code in (8, 127)}
+for _sequence in CTRL_BACKSPACE:
+    ANSI_SEQUENCES[_sequence] = Keys.ControlH
 BAR_MIN = 8                                           # cells: a context bar shorter than this is a percentage instead
 SPIN = "◜◠◝◞◡◟"                                       # a pen going round, for something being waited for
 REWIND = "\x00rewind"                                 # what read() returns for Esc Esc on an empty input
@@ -1033,6 +1041,20 @@ class InputArea:
                 return m.span()
         return None
 
+    def _word_backspace(self, data: str) -> bool:
+        if data in CTRL_BACKSPACE:
+            return True
+        if data != "\x08":
+            return False
+        # Legacy terminals can send Ctrl-H for either key. Only use it for word deletion when Backspace is DEL.
+        if os.name == "posix":
+            import termios
+            try:
+                return termios.tcgetattr(self.app.input.fileno())[6][termios.VERASE] == b"\x7f"
+            except (termios.error, OSError, NotImplementedError):
+                pass
+        return bool(os.environ.get("WT_SESSION"))
+
     # ---- keys -------------------------------------------------------------------------------------------------- #
     def _bindings(self) -> KeyBindings:
         kb = KeyBindings()
@@ -1143,14 +1165,28 @@ class InputArea:
         def _(event: Any) -> None:
             self.buffer.insert_text("\n")
 
-        # a paste or an image stands in the input as one placeholder: Backspace or Delete takes it out whole (cut
-        # in part, its text went to the model as it stood)
-        @kb.add("backspace", filter=typing & Condition(lambda: self._placeholder(True) is not None))
-        @kb.add("delete", filter=typing & Condition(lambda: self._placeholder(False) is not None))
-        def _(event: Any) -> None:
-            start, end = self._placeholder(event.key_sequence[0].key == Keys.ControlH) or (0, 0)
-            text = self.buffer.text
-            self.buffer.restore_document(Document(text[:start] + text[end:], start))
+        # Mouse selections don't carry prompt_toolkit's shift-selection flag, but should edit just the same.
+        @kb.add(
+            "backspace", filter=typing & (has_selection | emacs_insert_mode | vi_insert_mode |
+                                         Condition(lambda: self._placeholder(True) is not None)),
+            save_before=lambda event: not event.is_repeat or self._word_backspace(event.data),
+        )
+        def backspace(event: Any) -> None:
+            buf = self.buffer
+            if buf.selection_state is not None:
+                buf.cut_selection()
+            elif self._word_backspace(event.data):
+                start = buf.document.find_start_of_previous_word(count=event.arg, WORD=True)
+                buf.delete_before_cursor(-start if start is not None else buf.cursor_position)
+            else:
+                get_by_name("backward-delete-char").call(event)
+
+        @kb.add("delete", filter=typing & (has_selection | Condition(lambda: self._placeholder(False) is not None)))
+        def delete(event: Any) -> None:
+            if self.buffer.selection_state is not None:
+                event.app.clipboard.set_data(self.buffer.cut_selection())
+            else:
+                get_by_name("delete-char").call(event)
 
         @kb.add("c-z", save_before=lambda _: False)
         def _(event: Any) -> None:

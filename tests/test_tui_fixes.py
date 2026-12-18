@@ -186,6 +186,96 @@ def test_backspace_takes_a_paste_placeholder_out_whole_and_the_history_keeps_the
         srv.close()
 
 
+@pytest.fixture
+def draft_screen(monkeypatch):
+    monkeypatch.setattr(tui, "mouse_capture", [True])
+    monkeypatch.delenv("WT_SESSION", raising=False)
+    with create_pipe_input() as inp:
+        area = tui.InputArea(host(footer_parts=lambda: ("m", None, ""), on_paste=str), commands={}, files=None,
+                             history=InMemoryHistory(), style=style.pt_style(DARK), input=inp, output=Sized(80),
+                             log=tui.ScreenLog())
+        thread = threading.Thread(target=area.read, daemon=True)
+        thread.start()
+        wait_until(lambda: area.app.is_running, what="the draft editor")
+        try:
+            yield area, inp
+        finally:
+            area.app.loop.call_soon_threadsafe(lambda: area.app.exit(result=""))
+            thread.join(5)
+            assert not thread.is_alive()
+
+
+def drag_draft(area, inp, start, end):
+    def position():
+        screen = area.app.renderer.last_rendered_screen
+        if screen is not None:
+            write = screen.visible_windows_to_write_positions.get(area.input_window)
+            doc = area.buffer.document
+            if write and screen.get_cursor_position(area.input_window) == Point(
+                write.xpos + 2 + doc.cursor_position_col, write.ypos + doc.cursor_position_row,
+            ):
+                return write
+        return None
+
+    wait_until(position, what="the rendered draft")
+    origin = position()
+
+    def mouse(button, where, action="M"):
+        x, y = where
+        return f"\x1b[<{button};{origin.xpos + x + 3};{origin.ypos + y + 1}{action}"
+
+    inp.send_text(mouse(0, start) + mouse(32, end) + mouse(0, end, "m"))
+    wait_until(lambda: area.buffer.selection_state is not None, what="the mouse selection")
+
+
+@pytest.mark.parametrize("key", ["\x7f", "\x1b[3~", "\x1b[127;5u"])
+def test_draft_deletes_a_multiline_mouse_selection_and_can_undo(draft_screen, key):
+    area, inp = draft_screen
+    draft = "head old\nline tail"
+    inp.send_text(f"\x1b[200~{draft}\x1b[201~")
+    wait_until(lambda: area.buffer.text == draft, what="the draft")
+    drag_draft(area, inp, (5, 0), (4, 1))
+    inp.send_text(key)
+    wait_until(lambda: area.buffer.text == "head  tail", what="the selected block gone")
+    assert area.buffer.cursor_position == 5 and area.buffer.selection_state is None
+    inp.send_text("\x1a")
+    wait_until(lambda: area.buffer.text == draft, what="the selected block restored by undo")
+
+
+def test_drag_deletion_cuts_an_image_placeholder_whole(draft_screen):
+    area, inp = draft_screen
+    inp.send_text("keep [Image #1] tail")
+    wait_until(lambda: area.buffer.text == "keep [Image #1] tail", what="the draft with a placeholder")
+    drag_draft(area, inp, (12, 0), (17, 0))
+    inp.send_text("\x7f")
+    wait_until(lambda: area.buffer.text == "keep ail", what="the selected block and whole placeholder gone")
+
+
+@pytest.mark.parametrize("key", ["\x1b[127;5u", "\x1b[27;5;127~", "\x1b[8;5u", "\x1b[27;5;8~", "\x08"])
+def test_ctrl_backspace_deletes_previous_words_but_plain_backspace_deletes_a_character(
+    draft_screen, key, monkeypatch,
+):
+    area, inp = draft_screen
+    if key == "\x08":
+        monkeypatch.setenv("WT_SESSION", "test")
+    inp.send_text("one two three  " + key)
+    wait_until(lambda: area.buffer.text == "one two ", what="the last word and trailing spaces gone")
+    inp.send_text(key)
+    wait_until(lambda: area.buffer.text == "one ", what="the second word gone")
+    inp.send_text("\x1a")
+    wait_until(lambda: area.buffer.text == "one two ", what="one word deletion undone")
+    inp.send_text("\x7f")
+    wait_until(lambda: area.buffer.text == "one two", what="one character gone")
+
+
+def test_legacy_ctrl_h_still_deletes_one_character_and_shift_arrow_selection_still_works(draft_screen):
+    area, inp = draft_screen
+    inp.send_text("one two\x08")
+    wait_until(lambda: area.buffer.text == "one tw", what="one character gone")
+    inp.send_text("\x1b[1;2D" * 2 + "\x7f")
+    wait_until(lambda: area.buffer.text == "one ", what="the Shift+Left selection gone")
+
+
 # ---- 4. failures and retries ----------------------------------------------------------------------------------------
 def test_a_retry_counts_down_and_says_what_the_service_said():
     r = ui.Renderer(Console(file=io.StringIO()), live=True, draw_spinner=False)

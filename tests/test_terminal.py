@@ -284,8 +284,9 @@ def test_the_command_menu_and_the_shortcuts_fit_a_narrow_terminal():
         assert len({line.index(" ", 4) for line in menu[:-1]}) > 0
         keys = plain(area._help()).split("\n")
         assert all(get_cwidth(line) <= columns for line in keys)
-        assert len(keys) == {60: 11, 80: 11, 120: 8}[columns]                           # two columns, then three
+        assert len(keys) == {60: 12, 80: 12, 120: 8}[columns]                           # two columns, then three
         assert sum(line.count(key) for line in keys for key, _ in tui.SHORTCUTS[:3]) >= 3
+        assert any("ctrl+bksp" in line for line in keys)
     selected = [st for st, t in area._menu() if t.startswith("/diff")]
     assert selected == ["class:suggest.selected"]
 
@@ -610,7 +611,8 @@ def test_every_command_is_in_a_help_group_and_in_the_usage_document(tmp_path):
         servers = next(i for i, line in enumerate(lines) if "/mcp" in line)
         assert lines.index("  Setup") < servers < lines.index("  Keys")
         keys = lines[lines.index("  Keys") + 1:]
-        assert len(keys) == {60: 12, 120: 8}[width] and "esc esc" in "\n".join(keys)   # compact: in columns
+        assert len(keys) == {60: 13, 120: 9}[width]   # compact: in columns
+        assert all(key in "\n".join(keys) for key in ("esc esc", "ctrl+bksp"))
 
 
 def test_status_names_the_credentials_and_counts_mcp_servers_and_skills(tmp_path, isolated_home, monkeypatch):
