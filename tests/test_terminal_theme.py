@@ -115,18 +115,18 @@ def test_negotiation_and_cleanup_restore_the_original_mode(mode, subscribes, own
 
 
 @pytest.mark.parametrize("attrs,enabled", [("61;4;6;7;14;21;22;23;24;28;32;42", True), ("61;6;7;14", False),
-                                           ("64;4;6;7;14", False)])
-def test_only_windows_terminal_with_sixel_enables_graphical_scrollbar(monkeypatch, attrs, enabled):
+                                           ("61;4;6;14", False), ("64;4;6;7;14", False)])
+def test_only_windows_terminal_with_soft_fonts_enables_bitmap_scrollbar(monkeypatch, attrs, enabled):
     monkeypatch.setenv("WT_SESSION", "test")
     for var in ("TMUX", "STY"):
         monkeypatch.delenv(var, raising=False)
     keys, output, log = [], Output(), tui.ScreenLog()
     inp = SimpleNamespace(vt100_parser=Vt100Parser(keys.append))
     monitor = TerminalTheme(inp, output, lambda name: None)
-    monitor.probe_windows_sixel(log.enable_sixel)
-    assert output.writes == ["\x1b[c"] and not log.sixel
+    monitor.probe_windows_scrollbar(log.enable_bitmap_scrollbar)
+    assert output.writes == ["\x1b[c"] and not log.bitmap_scrollbar
     inp.vt100_parser.feed(f"\x1b[?{attrs}cdraft")
-    assert log.sixel is enabled
+    assert log.bitmap_scrollbar is enabled
     assert "".join(key.data for key in keys) == "draft"
     monitor.close()
 

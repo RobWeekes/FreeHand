@@ -7,6 +7,7 @@ import asyncio
 import io
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -702,12 +703,12 @@ def test_log_scrollbar_tracks_the_view_and_keeps_dragging_over_text(column):
     assert not draw()
     for i in range(50):
         r.c.print(f"line {i}")
-    assert draw(height=15) == [" ▕▏ "] * 11 + [" ▐▌ "] * 4
-    assert draw() == [" ▕▏ "] * 8 + [" ▐▌ "] * 2
+    assert draw(height=15) == ["  │ "] * 11 + ["  █ "] * 4
+    assert draw() == ["  │ "] * 8 + ["  █ "] * 2
     mouse(MouseEventType.MOUSE_DOWN, 0)
     mouse(MouseEventType.MOUSE_UP, 0)
-    assert draw() == [" ▐▌ "] * 2 + [" ▕▏ "] * 8 and log.top == 0
-    assert draw(60, 6) == [" ▐▌ "] + [" ▕▏ "] * 5 and log.top == 0
+    assert draw() == ["  █ "] * 2 + ["  │ "] * 8 and log.top == 0
+    assert draw(60, 6) == ["  █ "] + ["  │ "] * 5 and log.top == 0
     mouse(MouseEventType.MOUSE_DOWN, 0)
     mouse(MouseEventType.MOUSE_MOVE, 3, body)
     assert 0 < log.offset < 44
@@ -724,20 +725,29 @@ def test_windows_scrollbar_has_one_center_and_uniform_purple_edges(lines, size, 
         def write_raw(self, text):
             images.append(text)
 
-    def pixels(image):
-        # Compare all pixels, including the transparent margins and the joins between terminal rows.
-        row = int(image[2:image.index(";")])
-        prefix, suffix = f"\x1b[{row};78H\x1bP7;1q", f"\x1b\\\x1b[{row};80H"
-        assert image.startswith(prefix) and image.endswith(suffix)
-        content = image[len(prefix):-len(suffix)]
-        ink = "#141" if content.startswith("#141") else "#0;2;33;33;36#0"
-        assert content.startswith(ink)
+    font_header = "\x1bP0;33;0;15;0;2;32;0{%v"
+    draw = re.compile(r"\x1b7\x1b\[(\d+);79H\x1b\+%v\x1b\[38;2;([0-9;]+)m\x1bO([A-E])\x1b8")
+
+    def glyph_pixels(data):
         rows = []
-        for band in content[len(ink):].split("-"):
+        bands = data.split("/")
+        assert len(bands) == 6 and all(len(band) == 15 for band in bands)
+        for band in bands:
             for bit in range(6):
                 rows.append("".join("#" if (ord(c) - 63) & (1 << bit) else "." for c in band))
-        assert rows[20:] == ["." * 20] * 4
-        return ink, rows[:20]
+        assert rows[32:] == ["." * 15] * 4
+        return rows[:32]
+
+    def row_draws(glyphs):
+        frames = []
+        for image in images:
+            if image.startswith(font_header):
+                image = image.split("\x1b\\", 1)[1]
+            match = draw.fullmatch(image)
+            assert match is not None
+            row, ink, glyph = match.groups()
+            frames.append((int(row), ink, glyphs[glyph]))
+        return frames
 
     images = []
     log = tui.ScreenLog()
@@ -748,21 +758,23 @@ def test_windows_scrollbar_has_one_center_and_uniform_purple_edges(lines, size, 
         with set_app(app):
             app.renderer.render(app, app.layout)
             assert not images
-            log.enable_sixel()
+            log.enable_bitmap_scrollbar()
             app.renderer.render(app, app.layout)
-            rail = ("#0;2;33;33;36#0", [".........##........."] * 20)
-            edge = [".......######.......", "......########......"]
-            rows = edge + [".....##########....."] * (20 * size - 4) + edge[::-1]
-            thumb = [("#141", rows[y:y + 20]) for y in range(0, len(rows), 20)]
-            assert [image.split(";")[0] for image in images] == [f"\x1b[{i}" for i in range(1, 11)]
-            assert [pixels(image) for image in images] == [rail] * (10 - size) + thumb
+            assert images[0].startswith(font_header)
+            font = images[0][len(font_header):].split("\x1b\\", 1)[0]
+            glyphs = dict(zip("ABCDE", map(glyph_pixels, font.split(";")), strict=True))
+            track = ("85;85;92", ["......###......"] * 32)
+            edge = ["...#########...", ".#############.", ".#############."]
+            rows = edge + ["#" * 15] * (32 * size - 6) + edge[::-1]
+            thumb = [("175;135;255", rows[y:y + 32]) for y in range(0, len(rows), 32)]
+            assert row_draws(glyphs) == [(i, *row) for i, row in enumerate([track] * (10 - size) + thumb, 1)]
             images.clear()
             app.renderer.render(app, app.layout)
             assert not images
             log.scroll(step)
             app.renderer.render(app, app.layout)
             changed = thumb if size == 1 else [thumb[0], thumb[1], thumb[-1]]
-            assert [pixels(image) for image in images] == changed + [rail]
+            assert [frame[1:] for frame in row_draws(glyphs)] == changed + [track]
 
 
 @pytest.mark.parametrize("up", [True, False])

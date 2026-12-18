@@ -71,7 +71,7 @@ class TerminalTheme:
         self.auto = False
         self.mode: str | None = None
         self.owns_mode = False
-        self.sixel_ready: Callable[[], None] | None = None
+        self.scrollbar_ready: Callable[[], None] | None = None
         if self.original is not None:
             input.vt100_parser = ColorParser(self.original.feed_key_callback, self.report)
 
@@ -80,10 +80,10 @@ class TerminalTheme:
             self.output.write_raw(text)
             self.output.flush()
 
-    def probe_windows_sixel(self, ready: Callable[[], None]) -> None:
+    def probe_windows_scrollbar(self, ready: Callable[[], None]) -> None:
         # WSL does not always inherit WT_SESSION. Don't assume the outer terminal speaks for a multiplexer.
         if (os.getenv("WT_SESSION") or os.getenv("WSL_DISTRO_NAME")) and not (os.getenv("TMUX") or os.getenv("STY")):
-            self.sixel_ready = ready
+            self.scrollbar_ready = ready
             self.write("\x1b[c")
 
     def set_auto(self, on: bool) -> None:
@@ -113,10 +113,10 @@ class TerminalTheme:
     def report(self, match: re.Match[str]) -> None:
         scheme, mode, attributes, background = match.groups()
         if attributes is not None:
-            # Windows Terminal's DA1 signature with extension 4 (Sixel) and its fixed 10x20 virtual cells.
-            if self.sixel_ready and attributes.startswith("61;4;6;7;"):
-                self.sixel_ready()
-            self.sixel_ready = None
+            # Windows Terminal's DA1 signature includes extension 7 (downloadable bitmap glyphs).
+            if self.scrollbar_ready and attributes.startswith("61;4;6;7;"):
+                self.scrollbar_ready()
+            self.scrollbar_ready = None
             return
         if mode is not None:
             if self.mode is None:                     # remember the original mode, not our own enablement

@@ -188,7 +188,7 @@ class ScreenLog:
 
     def __init__(self, on_change: Callable[[], None] = lambda: None) -> None:
         self.lines: list[str] = [""]
-        self.sixel = False
+        self.bitmap_scrollbar = False
         self.offset = 0                        # lines scrolled back from the newest
         self.page = 10
         self.top = 0                           # the log line at the pane's first row, as last drawn
@@ -206,8 +206,8 @@ class ScreenLog:
         self.marks: Callable[[], list[int]] = lambda: []   # the lines your messages start on (LogConsole)
         self._pressed = (0.0, (-1, -1))        # the last press, to tell a double click
 
-    def enable_sixel(self) -> None:
-        self.sixel = True
+    def enable_bitmap_scrollbar(self) -> None:
+        self.bitmap_scrollbar = True
         self.on_change()
 
     # a file for rich's Console
@@ -558,19 +558,27 @@ class LogConsole:
             self.log.splice(self.starts[n], "".join(texts), whole=n == 0 and not preserve_view)
 
 
-@lru_cache(maxsize=8)
-def _scrollbar_image(ink: str, half_width: int, top: bool, bottom: bool) -> str:
-    """Centre the rail and every part of the thumb on the boundary between two 10x20 Windows Terminal cells."""
-    # Trim just the two outermost scanlines. Sixel packs six vertical pixels per character, low bit first.
-    inset = ([2, 1] if top else [0, 0]) + [0] * 16 + ([1, 2] if bottom else [0, 0])
-    bands = []
-    for y in range(0, 20, 6):
-        band = inset[y:y + 6]
-        half = "".join(chr(63 + sum(1 << bit for bit, margin in enumerate(band) if x >= margin))
-                       for x in range(half_width))
-        padding = "?" * (10 - half_width)
-        bands.append(padding + half + half[::-1] + padding)
-    return f"\x1bP7;1q{ink}{'-'.join(bands)}\x1b\\"
+_SCROLLBAR_CHARSET = "%v"
+_SCROLLBAR_GLYPHS = "ABCDE"  # track, body, top, bottom, and a one-row thumb
+
+
+@lru_cache(maxsize=1)
+def _scrollbar_font() -> str:
+    """A full-cell soft font gives Windows Terminal a 15×32 mask instead of its 10×20 Sixel grid."""
+    # An odd cell width centres both the 3-pixel track and the full-width thumb without rounding either width.
+    # Sample a small circular cap with a binary mask; the same solid ink is used at the corners and in the body.
+    width, height = 15, 32
+    cap = [3, 1, 1]
+    shapes = [[6] * height, [0] * height, cap + [0] * 29, [0] * 29 + cap[::-1], cap + [0] * 26 + cap[::-1]]
+    glyphs = []
+    for inset in shapes:
+        bands = []
+        for y in range(0, height, 6):
+            bands.append("".join(chr(63 + sum(1 << bit for bit, margin in enumerate(inset[y:y + 6])
+                                              if margin <= x < width - margin)) for x in range(width)))
+        glyphs.append("/".join(bands))
+    # DECDLD: begin at 'A' (33), erase the font, and download full-cell glyphs into a private 94-character set.
+    return f"\x1bP0;33;0;{width};0;2;{height};0{{{_SCROLLBAR_CHARSET}{';'.join(glyphs)}\x1b\\"
 
 
 class LogScrollbar(UIControl):
@@ -599,24 +607,24 @@ class LogScrollbar(UIControl):
         start, size = round(self.start), self.size
         rail_ink = None
         right = log.width + self.width
-        if log.sixel and width >= self.width:
+        if log.bitmap_scrollbar and width >= self.width:
             color = get_app().renderer.style.get_attrs_for_style_str("class:rule").color
             if color and re.fullmatch(r"[0-9a-fA-F]{6}", color):
-                rgb = ";".join(str(round(c * 100 / 255)) for c in bytes.fromhex(color))
-                rail_ink = f"#0;2;{rgb}#0"
+                rail_ink = ";".join(str(c) for c in bytes.fromhex(color))
 
         def line(row: int) -> Fragments:
             thumb = start <= row < start + size
             if not rail_ink:
-                return [("fg:#AF87FF", " ▐▌ ")] if thumb else [("class:rule", " ▕▏ ")]
+                return [("fg:#AF87FF", "  █ ")] if thumb else [("class:rule", "  │ ")]
             first, last = row == start, row == start + size - 1
-            # Windows Terminal's xterm palette entry 141 is exactly #AF87FF; Sixel RGB percentages round it.
-            image = _scrollbar_image("#141" if thumb else rail_ink, 5 if thumb else 1, first, last)
-            # Sixel can move the terminal cursor. Anchor each image and restore the exact position expected
-            # by the text renderer, so displacement cannot accumulate down the rail or into the picker.
-            image = f"\x1b[{row + 1};{right - 2}H{image}\x1b[{row + 1};{right}H"
-            # Clear both cells before drawing. Different styles tell prompt_toolkit when an image changed.
-            style = f"class:accent.thumb-{int(first)}{int(last)}" if thumb else "class:rule.rail"
+            glyph = _SCROLLBAR_GLYPHS[1 + int(first) + 2 * int(last)] if thumb else _SCROLLBAR_GLYPHS[0]
+            ink = "175;135;255" if thumb else rail_ink
+            font = _scrollbar_font() if row == 0 else ""
+            # Use G3 for just this glyph. Save and restore the cursor, attributes and character sets so the
+            # injected output stays invisible to prompt_toolkit's position and style tracking.
+            image = f"{font}\x1b7\x1b[{row + 1};{right - 1}H\x1b+{_SCROLLBAR_CHARSET}\x1b[38;2;{ink}m\x1bO{glyph}\x1b8"
+            # Emit after the glyph cell is cleared; distinct styles make the diff repaint a changed shape or ink.
+            style = f"fg:#AF87FF class:thumb-{glyph}" if thumb else "class:rule.bitmap-track"
             return [(style, "   "), ("[ZeroWidthEscape]", image), (style, " ")]
 
         return UIContent(line_count=height, get_line=line)

@@ -72,7 +72,7 @@ def test_effort_picker_shares_the_screen_and_follows_an_immediate_resize(tmp_pat
         def check_frame(start):
             wait_until(lambda: "↑↓ move" in term.raw[start:], timeout=5, what="maximized effort picker")
             frame = term.raw[start:].split("↑↓ move", 1)[0]
-            rail = re.findall(r"\x1b\[(\d+);128H\x1bP7;1q", frame)
+            rail = re.findall(r"\x1b7\x1b\[(\d+);129H\x1b\+%v", frame)
             picker = frame.split("Reasoning effort", 1)[1]
             # The rest of the screen is the list plus one blank row between it and the log.
             assert list(map(int, rail)) == list(range(1, 32 - picker.count("\n") - 1))
