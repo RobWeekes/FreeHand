@@ -1663,7 +1663,8 @@ class Interactive:
             warm_models(self.agent.cfg)              # /model and Alt-P then open at once
         self.prompt = self.make_prompt()
         self.pt_input, self.pt_output = self.prompt.app.input, self.prompt.app.output
-        self.terminal_theme = TerminalTheme(self.pt_input, self.pt_output, self.terminal_appearance)
+        self.terminal_theme = TerminalTheme(self.pt_input, self.pt_output, self.terminal_appearance,
+                                            background_changed=self.log.set_background if self.log else None)
         threading.Thread(target=self.follow_output, name="freehand-follow", daemon=True).start()
         try:
             # Replies can arrive between prompts too; cooked mode would echo them into the conversation.
@@ -1671,6 +1672,7 @@ class Interactive:
                 try:
                     if self.log is not None:
                         self.terminal_theme.probe_windows_scrollbar(self.log.enable_bitmap_scrollbar)
+                        self.terminal_theme.refresh()
                     self.terminal_theme.set_auto(self.theme_setting not in style.PALETTES)
                     return self.loop(patch_stdout)
                 finally:

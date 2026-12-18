@@ -131,6 +131,16 @@ def test_only_windows_terminal_with_soft_fonts_enables_bitmap_scrollbar(monkeypa
     monitor.close()
 
 
+def test_background_rgb_is_reported_without_switching_an_explicit_theme():
+    keys, changes, backgrounds = [], [], []
+    inp = SimpleNamespace(vt100_parser=Vt100Parser(keys.append))
+    monitor = TerminalTheme(inp, Output(), changes.append, background_changed=backgrounds.append)
+    inp.vt100_parser.feed("\x1b]11;rgb:2020/3030/4040\x1b\\draft\x1b]11;rgb:bad\x07")
+    assert backgrounds == ["#203040"] and changes == []
+    assert "".join(k.data for k in keys) == "draft"
+    monitor.close()
+
+
 def test_late_capability_reply_does_not_override_explicit_theme():
     keys, output, changes = [], Output(), []
     inp = SimpleNamespace(vt100_parser=Vt100Parser(keys.append))
@@ -302,7 +312,7 @@ def test_fullscreen_cli_follows_or_rechecks_background_and_restores_terminal(tmp
                          notifications=notifications)
     try:
         term.wait_for("Ask anything")
-        assert term.background_queries == ["dark"]
+        assert term.background_queries == ["dark"] * (3 if notifications else 2)
         if notifications:
             wait_until(lambda: term.mode(2031) is True)
             term.send("draft remains")
@@ -313,7 +323,7 @@ def test_fullscreen_cli_follows_or_rechecks_background_and_restores_terminal(tmp
             term.send("\x1b[?997;2n")
         else:
             term.send("/theme auto\r")
-            wait_until(lambda: term.background_queries == ["dark", "light"])
+            wait_until(lambda: term.background_queries == ["dark", "dark", "light"])
         wait_until(lambda: "38;2;102;102;107" in term.raw[start:], what="light palette in the real screen")
         if notifications:
             start = len(term.raw)
@@ -373,7 +383,7 @@ def test_explicit_theme_at_startup_never_subscribes(tmp_path, isolated_home, the
         term.wait_for("Ask anything")
         term.send("\x1b[?997;2ndraft")
         term.wait_for("draft")
-        assert term.background_queries == []
+        assert term.background_queries == ["dark"]
         assert "\x1b[?2031$p" not in term.raw and term.mode(2031) is None
         term.send("\x15/quit\r")
         assert term.wait_exit() == 0

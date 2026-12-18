@@ -7,7 +7,6 @@ import asyncio
 import io
 import json
 import os
-import re
 import threading
 import time
 from pathlib import Path
@@ -20,7 +19,7 @@ from prompt_toolkit.data_structures import Point, Size
 from prompt_toolkit.document import Document
 from prompt_toolkit.history import InMemoryHistory
 from prompt_toolkit.input import create_pipe_input
-from prompt_toolkit.layout import Layout
+from prompt_toolkit.layout import HSplit, Layout, Window
 from prompt_toolkit.layout.processors import TransformationInput
 from prompt_toolkit.mouse_events import MouseButton, MouseEvent, MouseEventType
 from prompt_toolkit.output import DummyOutput
@@ -703,12 +702,12 @@ def test_log_scrollbar_tracks_the_view_and_keeps_dragging_over_text(column):
     assert not draw()
     for i in range(50):
         r.c.print(f"line {i}")
-    assert draw(height=15) == ["  │ "] * 11 + ["  █ "] * 4
-    assert draw() == ["  │ "] * 8 + ["  █ "] * 2
+    assert draw(height=15) == ["   │"] * 11 + ["   █"] * 4
+    assert draw() == ["   │"] * 8 + ["   █"] * 2
     mouse(MouseEventType.MOUSE_DOWN, 0)
     mouse(MouseEventType.MOUSE_UP, 0)
-    assert draw() == ["  █ "] * 2 + ["  │ "] * 8 and log.top == 0
-    assert draw(60, 6) == ["  █ "] + ["  │ "] * 5 and log.top == 0
+    assert draw() == ["   █"] * 2 + ["   │"] * 8 and log.top == 0
+    assert draw(60, 6) == ["   █"] + ["   │"] * 5 and log.top == 0
     mouse(MouseEventType.MOUSE_DOWN, 0)
     mouse(MouseEventType.MOUSE_MOVE, 3, body)
     assert 0 < log.offset < 44
@@ -726,7 +725,7 @@ def test_windows_scrollbar_has_one_center_and_uniform_purple_edges(lines, size, 
             images.append(text)
 
     font_header = "\x1bP0;33;0;15;0;2;32;0{%v"
-    draw = re.compile(r"\x1b7\x1b\[(\d+);79H\x1b\+%v\x1b\[38;2;([0-9;]+)m\x1bO([A-E])\x1b8")
+    shift = "\x1b+%v\x1bO"
 
     def glyph_pixels(data):
         rows = []
@@ -738,16 +737,10 @@ def test_windows_scrollbar_has_one_center_and_uniform_purple_edges(lines, size, 
         assert rows[32:] == ["." * 15] * 4
         return rows[:32]
 
-    def row_draws(glyphs):
-        frames = []
-        for image in images:
-            if image.startswith(font_header):
-                image = image.split("\x1b\\", 1)[1]
-            match = draw.fullmatch(image)
-            assert match is not None
-            row, ink, glyph = match.groups()
-            frames.append((int(row), ink, glyphs[glyph]))
-        return frames
+    def rail_cells(app, glyphs):
+        screen = app.renderer.last_rendered_screen
+        cells = [screen.data_buffer[y][79] for y in range(10)]
+        return [(cell.style.strip().partition(" ")[0], glyphs[cell.char]) for cell in cells]
 
     images = []
     log = tui.ScreenLog()
@@ -763,18 +756,66 @@ def test_windows_scrollbar_has_one_center_and_uniform_purple_edges(lines, size, 
             assert images[0].startswith(font_header)
             font = images[0][len(font_header):].split("\x1b\\", 1)[0]
             glyphs = dict(zip("ABCDE", map(glyph_pixels, font.split(";")), strict=True))
-            track = ("85;85;92", ["......###......"] * 32)
+            track = ("fg:#3c3c40", ["......###......"] * 32)
             edge = ["...#########...", ".#############.", ".#############."]
             rows = edge + ["#" * 15] * (32 * size - 6) + edge[::-1]
-            thumb = [("175;135;255", rows[y:y + 32]) for y in range(0, len(rows), 32)]
-            assert row_draws(glyphs) == [(i, *row) for i, row in enumerate([track] * (10 - size) + thumb, 1)]
+            thumb = [("fg:#7a5eb2", rows[y:y + 32]) for y in range(0, len(rows), 32)]
+            assert images[1:] == [shift] * 10
+            assert rail_cells(app, glyphs) == [track] * (10 - size) + thumb
             images.clear()
             app.renderer.render(app, app.layout)
             assert not images
             log.scroll(step)
             app.renderer.render(app, app.layout)
-            changed = thumb if size == 1 else [thumb[0], thumb[1], thumb[-1]]
-            assert [frame[1:] for frame in row_draws(glyphs)] == changed + [track]
+            assert rail_cells(app, glyphs) == [track] * (9 - size) + thumb + [track]
+            assert images == [shift] * (2 if size == 1 else 4)
+
+
+def test_scrollbar_hover_and_drag_use_solid_colors_until_the_pointer_leaves(monkeypatch):
+    monkeypatch.setattr(tui, "mouse_capture", [True])
+
+    async def wait_for(condition):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+    async def run():
+        log = tui.ScreenLog()
+        log.set_background("#203040")
+        log.write("line\n" * 50)
+        pane = log.window()
+        bar = pane.children[1].content
+        with create_pipe_input() as inp:
+            app = Application(layout=Layout(HSplit([pane, Window(height=1)])), full_screen=True, mouse_support=True,
+                              input=inp, output=Sized(80, 10), style=style.pt_style(DARK))
+            tui.hold_screen(app)
+            task = asyncio.create_task(app.run_async())
+
+            def colors():
+                screen = app.renderer.last_rendered_screen
+                if screen is not None:
+                    return [screen.data_buffer[y][79].style.strip().partition(" ")[0] for y in (0, 8)]
+                return []
+
+            idle, solid = ["fg:#454a54", "fg:#846dc6"], ["fg:#55555c", "fg:#af87ff"]
+            try:
+                await wait_for(lambda: colors() == idle)
+                inp.send_text("\x1b[<35;77;1M")            # the left edge of the wide clickable area
+                await wait_for(lambda: colors() == solid)
+                inp.send_text("\x1b[<35;80;10M")           # below the track, but still at the right edge
+                await wait_for(lambda: colors() == idle)
+                inp.send_text("\x1b[<0;80;9M")
+                await wait_for(lambda: colors() == solid and bar.grab is not None)
+                inp.send_text("\x1b[<32;55;9M")           # keep dragging over the conversation
+                await wait_for(lambda: not bar.hovered)
+                assert colors() == solid
+                inp.send_text("\x1b[<0;55;10m")           # release outside the entire log pane
+                await wait_for(lambda: colors() == idle and bar.grab is None)
+            finally:
+                if app.is_running:
+                    app.exit()
+                await task
+
+    asyncio.run(asyncio.wait_for(run(), timeout=5))
 
 
 @pytest.mark.parametrize("gesture, start, end, min_views", [
@@ -844,7 +885,7 @@ def test_log_scrollbar_drag_keeps_the_exact_grab_position():
     body, rail = log.window().children
     body.content.create_content(76, 10)
     bar = rail.content.create_content(4, 10)
-    row = next(i for i in range(bar.line_count) if bar.get_line(i)[0][0] == "fg:#AF87FF")
+    row = next(i for i in range(bar.line_count) if plain(bar.get_line(i)) == "   █")
 
     def mouse(action, x, y):
         rail.content.mouse_handler(MouseEvent(Point(x, y), action, MouseButton.LEFT, frozenset()))

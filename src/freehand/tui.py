@@ -33,7 +33,8 @@ from prompt_toolkit.filters import (
 from prompt_toolkit.formatted_text import ANSI, to_formatted_text
 from prompt_toolkit.history import History
 from prompt_toolkit.input.ansi_escape_sequences import ANSI_SEQUENCES
-from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.key_binding import KeyBindings, merge_key_bindings
+from prompt_toolkit.key_binding.bindings.mouse import load_mouse_bindings
 from prompt_toolkit.key_binding.bindings.named_commands import get_by_name
 from prompt_toolkit.key_binding.bindings.vi import TextObjectType, create_operator_decorator, vi_register_names
 from prompt_toolkit.key_binding.vi_state import InputMode
@@ -148,6 +149,7 @@ def hold_screen(app: Application[Any]) -> None:
     and the host leaves it once, at the end. Erasing goes to the top left by absolute position: after a resize the
     terminal may have moved the cursor, and prompt_toolkit's relative moves would then draw everything askew."""
     renderer = app.renderer
+    track_scrollbar_hover(app)
     # Interactive.run already entered the alternate screen. A second DECSET 1049 at picker handoff can
     # replace the buffer under ConPTY, losing its dimensions and cursor position.
     renderer._in_alternate_screen = True
@@ -190,6 +192,7 @@ class ScreenLog:
     def __init__(self, on_change: Callable[[], None] = lambda: None) -> None:
         self.lines: list[str] = [""]
         self.bitmap_scrollbar = False
+        self.background: str | None = None
         self.offset = 0                        # lines scrolled back from the newest
         self.page = 10
         self.top = 0                           # the log line at the pane's first row, as last drawn
@@ -210,6 +213,11 @@ class ScreenLog:
     def enable_bitmap_scrollbar(self) -> None:
         self.bitmap_scrollbar = True
         self.on_change()
+
+    def set_background(self, color: str) -> None:
+        if color != self.background:
+            self.background = color
+            self.on_change()
 
     # a file for rich's Console
     def write(self, text: str) -> int:
@@ -590,6 +598,7 @@ class LogScrollbar(UIControl):
     def __init__(self, control: LogControl) -> None:
         self.control = control
         self.grab: float | None = None  # keep the thumb's exact position when the drag began
+        self.hovered = False
         self.start = 0.0
         self.row = self.size = self.travel = self.target = 0
         self.pan: asyncio.Task[None] | None = None
@@ -607,27 +616,33 @@ class LogScrollbar(UIControl):
         self.travel = height - self.size
         self.start = self.travel * top / (total - height)
         start, size = round(self.start), self.size
-        rail_ink = None
-        right = log.width + self.width
-        if log.bitmap_scrollbar and width >= self.width:
-            color = get_app().renderer.style.get_attrs_for_style_str("class:rule").color
-            if color and re.fullmatch(r"[0-9a-fA-F]{6}", color):
-                rail_ink = ";".join(str(c) for c in bytes.fromhex(color))
+        colors = get_app().renderer.style
+        track_color = colors.get_attrs_for_style_str("class:rule").color
+        track = f"#{track_color.lower()}" if re.fullmatch(r"[0-9a-fA-F]{6}", track_color or "") else "#55555c"
+        base = colors.get_attrs_for_style_str("class:scrollbar.background").color
+        fallback = f"#{base}" if re.fullmatch(r"[0-9a-fA-F]{6}", base or "") else "#000000"
+        background = log.background or fallback
+        active = mouse_capture[0] and (self.hovered or self.grab is not None)
+        thumb_color = "#af87ff"
+        if not active:
+            thumb_color = meter.blend(thumb_color, background, 0.3)
+            track = meter.blend(track, background, 0.3)
+        bitmap = log.bitmap_scrollbar and width >= self.width
 
         def line(row: int) -> Fragments:
             thumb = start <= row < start + size
-            if not rail_ink:
-                return [("fg:#AF87FF", "  █ ")] if thumb else [("class:rule", "  │ ")]
+            ink = f"fg:{thumb_color if thumb else track}"
+            if not bitmap:
+                return [(ink, "   █" if thumb else "   │")]
             first, last = row == start, row == start + size - 1
             glyph = _SCROLLBAR_GLYPHS[1 + int(first) + 2 * int(last)] if thumb else _SCROLLBAR_GLYPHS[0]
-            ink = "175;135;255" if thumb else rail_ink
-            font = _scrollbar_font() if row == 0 else ""
-            # Use G3 for just this glyph. Save and restore the cursor, attributes and character sets so the
-            # injected output stays invisible to prompt_toolkit's position and style tracking.
-            image = f"{font}\x1b7\x1b[{row + 1};{right - 1}H\x1b+{_SCROLLBAR_CHARSET}\x1b[38;2;{ink}m\x1bO{glyph}\x1b8"
-            # Emit after the glyph cell is cleared; distinct styles make the diff repaint a changed shape or ink.
-            style = f"fg:#AF87FF class:thumb-{glyph}" if thumb else "class:rule.bitmap-track"
-            return [(style, "   "), ("[ZeroWidthEscape]", image), (style, " ")]
+            padding = [("", "   ")]
+            if row == 0:
+                # A stable marker reloads the font on a full redraw, but not for a color-only hover update.
+                padding = [("[ZeroWidthEscape]", _scrollbar_font()), ("class:scrollbar.font", "   ")]
+            # Single-shift one character from G3 so the renderer can paint the last column normally, including
+            # its color and cursor position, without a raw glyph being cleared by a placeholder space.
+            return padding + [("[ZeroWidthEscape]", f"\x1b+{_SCROLLBAR_CHARSET}\x1bO"), (ink, glyph)]
 
         return UIContent(line_count=height, get_line=line)
 
@@ -769,6 +784,37 @@ class LogControl(UIControl):
 
     def is_focusable(self) -> bool:
         return False
+
+
+_SGR_MOUSE = re.compile(r"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
+
+
+def track_scrollbar_hover(app: Application[Any]) -> None:
+    rail = next((w for w in app.layout.find_all_windows() if isinstance(w.content, LogScrollbar)), None)
+    if rail is None:
+        return
+    bar = rail.content
+    bindings = KeyBindings()
+    dispatch = load_mouse_bindings().get_bindings_for_keys((Keys.Vt100MouseEvent,))[-1].handler
+
+    @bindings.add(Keys.Vt100MouseEvent, filter=app.mouse_support, save_before=lambda _: False)
+    def mouse(event: Any) -> Any:
+        # Track the whole screen, since the next report after leaving can go to the draft or a picker.
+        match = _SGR_MOUSE.fullmatch(event.data)
+        screen = app.renderer.last_rendered_screen
+        if match is not None and screen is not None:
+            button, x, y = map(int, match.groups()[:3])
+            box = screen.visible_windows_to_write_positions.get(rail)
+            inside = bool(box and box.xpos < x <= box.xpos + box.width and box.ypos < y <= box.ypos + box.height)
+            if inside != bar.hovered:
+                bar.hovered = inside
+                app.invalidate()
+            if bar.grab is not None and match[4] == "m" and button & 3 == 0:
+                bar.grab = None
+                return None
+        return dispatch(event)
+
+    app.key_bindings = merge_key_bindings([app.key_bindings or KeyBindings(), bindings])
 
 
 def copy_to_clipboard(text: str, output: Any) -> None:

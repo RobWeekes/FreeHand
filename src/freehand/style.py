@@ -47,12 +47,14 @@ def _with_spectrum(roles: dict[str, str], stops: str) -> dict[str, str]:
 
 PALETTES: dict[str, dict[str, str]] = {
     "dark": _with_spectrum({
+        "background": "#000000",
         "accent": "#A48BFF", "text": "#F5F5F2", "dim": "#9C9CA1", "rule": "#55555C", "ok": "#5CC98B",
         "err": "#FF6B6B", "warn": "#F2B84B", "code": "#8FB6FF", "shell": "#FF4D8D", "str": "#9AD9AE", "num": "#EDC27A",
         "add_bg": "#14361F", "del_bg": "#451A20", "add": "#7EE2A8", "del": "#FFA8B4", "band": "#26262B",
     }, "#FFC42E #FF8A2A #FF4A4A #FF4D8D #D43DD0 #7A4DFF #3A78FF #22C3F3"),
     # on paper the stops are a little deeper, so that a thin stroke in the lightest of them does not vanish
     "light": _with_spectrum({
+        "background": "#FFFFFF",
         "accent": "#6B3FF2", "text": "#0B0B0C", "dim": "#66666B", "rule": "#B4B4AE", "ok": "#1A7F37",
         "err": "#CF222E", "warn": "#8F5F00", "code": "#2A5FD1", "shell": "#D92A5E", "str": "#22723F", "num": "#8A5300",
         "add_bg": "#DCF3E0", "del_bg": "#FBE2E0", "add": "#1A7F37", "del": "#CF222E", "band": "#E9E9E4",
@@ -93,13 +95,21 @@ def ask_background(timeout: float = 0.2) -> str | None:
     return background_theme(m.group().decode("ascii")) if m else None
 
 
-def background_theme(reply: str) -> str | None:
-    """Decode an OSC 11 RGB reply, whether read at startup or through the interactive input parser."""
+def background_rgb(reply: str) -> tuple[float, float, float] | None:
+    """Decode an OSC 11 RGB reply with any supported per-channel precision."""
     m = re.fullmatch(r"(?:\x1b\]11;)?rgb:([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})"
                      r"(?:\x07|\x1b\\)?", reply)
     if not m:
         return None
     r, g, b = (int(x, 16) / (16 ** len(x) - 1) for x in m.groups())
+    return r, g, b
+
+
+def background_theme(reply: str) -> str | None:
+    rgb = background_rgb(reply)
+    if rgb is None:
+        return None
+    r, g, b = rgb
     return "light" if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5 else "dark"
 
 
@@ -164,7 +174,7 @@ def pt_style(p: dict[str, str]) -> "object":
         # not "menu": prompt_toolkit's own style gives that class a grey background
         "suggest": "", "suggest.selected": f"{p['accent']} bold", "suggest.desc": p["dim"],
         "suggest.desc.selected": p["accent"], "suggest.mark": p["accent"], "title": "bold", "flash": p["warn"],
-        "band": f"bg:{p['band']}", "key": p["accent"],
+        "band": f"bg:{p['band']}", "key": p["accent"], "scrollbar.background": p["background"],
         # Ctrl-F's matches: every one underlined on a band, the one moved to in the accent
         "search": f"bg:{p['band']} {p['warn']} underline", "search.current": f"bg:{p['accent']} {p['band']} bold",
     })

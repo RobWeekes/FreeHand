@@ -65,8 +65,10 @@ class ColorParser(Vt100Parser):
 class TerminalTheme:
     """Negotiate mode 2031; unsupported terminals still answer explicit OSC 11 refreshes if they can."""
 
-    def __init__(self, input: Any, output: Any, changed: Callable[[str], None]) -> None:
+    def __init__(self, input: Any, output: Any, changed: Callable[[str], None], *,
+                 background_changed: Callable[[str], None] | None = None) -> None:
         self.input, self.output, self.changed = input, output, changed
+        self.background_changed = background_changed
         self.original = None if isinstance(output, PlainTextOutput) else getattr(input, "vt100_parser", None)
         self.auto = False
         self.mode: str | None = None
@@ -125,7 +127,12 @@ class TerminalTheme:
             return
         name = {"1": "dark", "2": "light"}.get(scheme or "")
         if background is not None:
+            rgb = style.background_rgb(background)
+            if rgb is not None and self.background_changed is not None:
+                self.background_changed("#" + "".join(f"{round(c * 255):02x}" for c in rgb))
             name = style.background_theme(background)
+        elif name is not None and self.auto and self.background_changed is not None:
+            self.refresh()                 # Scheme notifications don't include the exact background for blending.
         if name is not None and self.auto:
             self.changed(name)
 
