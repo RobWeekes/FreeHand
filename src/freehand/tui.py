@@ -26,7 +26,8 @@ from prompt_toolkit.data_structures import Point
 from prompt_toolkit.document import Document
 from prompt_toolkit.enums import EditingMode
 from prompt_toolkit.filters import (
-    Condition, emacs_insert_mode, has_selection, vi_insert_mode, vi_navigation_mode, vi_waiting_for_text_object_mode,
+    Condition, emacs_insert_mode, emacs_mode, has_selection, vi_insert_mode, vi_navigation_mode,
+    vi_waiting_for_text_object_mode,
 )
 from prompt_toolkit.formatted_text import ANSI, to_formatted_text
 from prompt_toolkit.history import History
@@ -1275,6 +1276,12 @@ class InputArea:
             self.buffer.insert_text("\n")
 
         # Mouse selections don't carry prompt_toolkit's shift-selection flag, but should edit just the same.
+        @kb.add(Keys.Any, filter=typing & has_selection & emacs_mode)
+        def replace_selection(event: Any) -> None:
+            if not isinstance(event.key_sequence[-1].key, Keys):
+                self.buffer.cut_selection()
+                get_by_name("self-insert").call(event)
+
         @kb.add(
             "backspace", filter=typing & (has_selection | emacs_insert_mode | vi_insert_mode |
                                          Condition(lambda: self._placeholder(True) is not None)),

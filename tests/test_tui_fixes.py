@@ -246,13 +246,31 @@ def test_draft_deletes_a_multiline_mouse_selection_and_can_undo(draft_screen, ke
     wait_until(lambda: area.buffer.text == draft, what="the selected block restored by undo")
 
 
-def test_drag_deletion_cuts_an_image_placeholder_whole(draft_screen):
+@pytest.mark.parametrize("key, reverse", [("x", False), ("é", True), (" ", False)])
+def test_typing_replaces_a_multiline_mouse_selection_and_can_undo(draft_screen, key, reverse):
+    area, inp = draft_screen
+    draft = "head old\nline tail"
+    inp.send_text(f"\x1b[200~{draft}\x1b[201~")
+    wait_until(lambda: area.buffer.text == draft, what="the draft")
+    start, end = (5, 0), (4, 1)
+    if reverse:
+        start, end = end, start
+    drag_draft(area, inp, start, end)
+    inp.send_text(key)
+    wait_until(lambda: area.buffer.text == f"head {key} tail", what="the typed key replacing the selection")
+    assert area.buffer.cursor_position == 6 and area.buffer.selection_state is None
+    inp.send_text("\x1a")
+    wait_until(lambda: area.buffer.text == draft, what="the replacement undone in one step")
+
+
+@pytest.mark.parametrize("key, replacement", [("\x7f", ""), ("x", "x")])
+def test_editing_a_mouse_selection_removes_the_whole_image_placeholder(draft_screen, key, replacement):
     area, inp = draft_screen
     inp.send_text("keep [Image #1] tail")
     wait_until(lambda: area.buffer.text == "keep [Image #1] tail", what="the draft with a placeholder")
     drag_draft(area, inp, (12, 0), (17, 0))
-    inp.send_text("\x7f")
-    wait_until(lambda: area.buffer.text == "keep ail", what="the selected block and whole placeholder gone")
+    inp.send_text(key)
+    wait_until(lambda: area.buffer.text == f"keep {replacement}ail", what="the whole placeholder gone")
 
 
 @pytest.mark.parametrize("key", ["\x1b[127;5u", "\x1b[27;5;127~", "\x1b[8;5u", "\x1b[27;5;8~", "\x08"])
