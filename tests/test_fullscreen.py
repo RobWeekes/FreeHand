@@ -75,7 +75,7 @@ def test_effort_picker_shares_the_screen_and_follows_an_immediate_resize(tmp_pat
             rail = frame.count("\x1b+%v\x1bO")
             picker = frame.split("Reasoning effort", 1)[1]
             # The rest of the screen is the list plus one blank row between it and the log.
-            assert rail == 31 - picker.count("\n") - 1
+            assert rail == 2 * (30 - picker.count("\n"))
 
         check_frame(start)
         for key, label in [("A", "medium"), ("A", "low"), ("B", "medium")]:

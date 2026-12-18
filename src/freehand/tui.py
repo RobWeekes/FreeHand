@@ -568,24 +568,26 @@ class LogConsole:
 
 
 _SCROLLBAR_CHARSET = "%v"
-_SCROLLBAR_GLYPHS = "ABCDE"  # track, body, top, bottom, and a one-row thumb
+_SCROLLBAR_GLYPHS = ("AB", "CD", "EF", "GH", "IJ")  # track, body, top, bottom, and a one-row thumb
 
 
 @lru_cache(maxsize=1)
 def _scrollbar_font() -> str:
-    """A full-cell soft font gives Windows Terminal a 15×32 mask instead of its 10×20 Sixel grid."""
-    # An odd cell width centres both the 3-pixel track and the full-width thumb without rounding either width.
+    """Use 15×32 glyphs to draw the two halves across the rightmost cell boundary."""
+    # The centre falls half a pixel left of the seam on the odd-width grid, keeping both widths unchanged.
     # Sample a small circular cap with a binary mask; the same solid ink is used at the corners and in the body.
     width, height = 15, 32
     cap = [3, 1, 1]
     shapes = [[6] * height, [0] * height, cap + [0] * 29, [0] * 29 + cap[::-1], cap + [0] * 26 + cap[::-1]]
     glyphs = []
     for inset in shapes:
-        bands = []
-        for y in range(0, height, 6):
-            bands.append("".join(chr(63 + sum(1 << bit for bit, margin in enumerate(inset[y:y + 6])
-                                              if margin <= x < width - margin)) for x in range(width)))
-        glyphs.append("/".join(bands))
+        for left in (-(width // 2), (width + 1) // 2):
+            bands = []
+            for y in range(0, height, 6):
+                band = inset[y:y + 6]
+                bands.append("".join(chr(63 + sum(1 << bit for bit, margin in enumerate(band)
+                                                  if margin <= x < width - margin)) for x in range(left, left + width)))
+            glyphs.append("/".join(bands))
     # DECDLD: begin at 'A' (33), erase the font, and download full-cell glyphs into a private 94-character set.
     return f"\x1bP0;33;0;{width};0;2;{height};0{{{_SCROLLBAR_CHARSET}{';'.join(glyphs)}\x1b\\"
 
@@ -633,16 +635,16 @@ class LogScrollbar(UIControl):
             thumb = start <= row < start + size
             ink = f"fg:{thumb_color if thumb else track}"
             if not bitmap:
-                return [(ink, "   █" if thumb else "   │")]
+                return [(ink, "  ▐▌" if thumb else "  ▕▏")]
             first, last = row == start, row == start + size - 1
-            glyph = _SCROLLBAR_GLYPHS[1 + int(first) + 2 * int(last)] if thumb else _SCROLLBAR_GLYPHS[0]
-            padding = [("", "   ")]
+            pair = _SCROLLBAR_GLYPHS[1 + int(first) + 2 * int(last)] if thumb else _SCROLLBAR_GLYPHS[0]
+            padding = [("", "  ")]
             if row == 0:
                 # A stable marker reloads the font on a full redraw, but not for a color-only hover update.
-                padding = [("[ZeroWidthEscape]", _scrollbar_font()), ("class:scrollbar.font", "   ")]
-            # Single-shift one character from G3 so the renderer can paint the last column normally, including
-            # its color and cursor position, without a raw glyph being cleared by a placeholder space.
-            return padding + [("[ZeroWidthEscape]", f"\x1b+{_SCROLLBAR_CHARSET}\x1bO"), (ink, glyph)]
+                padding = [("[ZeroWidthEscape]", _scrollbar_font()), ("class:scrollbar.font", "  ")]
+            # Shift into G3 per cell so either half can be redrawn independently by the renderer.
+            shift = ("[ZeroWidthEscape]", f"\x1b+{_SCROLLBAR_CHARSET}\x1bO")
+            return padding + [shift, (ink, pair[0]), shift, (ink, pair[1])]
 
         return UIContent(line_count=height, get_line=line)
 

@@ -702,12 +702,12 @@ def test_log_scrollbar_tracks_the_view_and_keeps_dragging_over_text(column):
     assert not draw()
     for i in range(50):
         r.c.print(f"line {i}")
-    assert draw(height=15) == ["   │"] * 11 + ["   █"] * 4
-    assert draw() == ["   │"] * 8 + ["   █"] * 2
+    assert draw(height=15) == ["  ▕▏"] * 11 + ["  ▐▌"] * 4
+    assert draw() == ["  ▕▏"] * 8 + ["  ▐▌"] * 2
     mouse(MouseEventType.MOUSE_DOWN, 0)
     mouse(MouseEventType.MOUSE_UP, 0)
-    assert draw() == ["   █"] * 2 + ["   │"] * 8 and log.top == 0
-    assert draw(60, 6) == ["   █"] + ["   │"] * 5 and log.top == 0
+    assert draw() == ["  ▐▌"] * 2 + ["  ▕▏"] * 8 and log.top == 0
+    assert draw(60, 6) == ["  ▐▌"] + ["  ▕▏"] * 5 and log.top == 0
     mouse(MouseEventType.MOUSE_DOWN, 0)
     mouse(MouseEventType.MOUSE_MOVE, 3, body)
     assert 0 < log.offset < 44
@@ -719,7 +719,7 @@ def test_log_scrollbar_tracks_the_view_and_keeps_dragging_over_text(column):
 
 
 @pytest.mark.parametrize("lines,size,step", [(20, 5, 2), (35, 3, 4), (100, 1, 10)])
-def test_windows_scrollbar_has_one_center_and_uniform_purple_edges(lines, size, step):
+def test_windows_scrollbar_is_centered_near_the_right_edge(lines, size, step):
     class Output(Sized):
         def write_raw(self, text):
             images.append(text)
@@ -739,8 +739,15 @@ def test_windows_scrollbar_has_one_center_and_uniform_purple_edges(lines, size, 
 
     def rail_cells(app, glyphs):
         screen = app.renderer.last_rendered_screen
-        cells = [screen.data_buffer[y][79] for y in range(10)]
-        return [(cell.style.strip().partition(" ")[0], glyphs[cell.char]) for cell in cells]
+        rows = []
+        for y in range(10):
+            left, right = (screen.data_buffer[y][x] for x in (78, 79))
+            assert left.style == right.style
+            joined = [a + b for a, b in zip(glyphs[left.char], glyphs[right.char], strict=True)]
+            # The 15 pixels of the original glyph straddle the seam, leaving the right half-cell clickable.
+            assert all(line.startswith("." * 7) and line.endswith("." * 8) for line in joined)
+            rows.append((left.style.strip().partition(" ")[0], [line[7:-8] for line in joined]))
+        return rows
 
     images = []
     log = tui.ScreenLog()
@@ -755,12 +762,12 @@ def test_windows_scrollbar_has_one_center_and_uniform_purple_edges(lines, size, 
             app.renderer.render(app, app.layout)
             assert images[0].startswith(font_header)
             font = images[0][len(font_header):].split("\x1b\\", 1)[0]
-            glyphs = dict(zip("ABCDE", map(glyph_pixels, font.split(";")), strict=True))
+            glyphs = dict(zip("ABCDEFGHIJ", map(glyph_pixels, font.split(";")), strict=True))
             track = ("fg:#3c3c40", ["......###......"] * 32)
             edge = ["...#########...", ".#############.", ".#############."]
             rows = edge + ["#" * 15] * (32 * size - 6) + edge[::-1]
             thumb = [("fg:#7a5eb2", rows[y:y + 32]) for y in range(0, len(rows), 32)]
-            assert images[1:] == [shift] * 10
+            assert images[1:] == [shift] * 20
             assert rail_cells(app, glyphs) == [track] * (10 - size) + thumb
             images.clear()
             app.renderer.render(app, app.layout)
@@ -768,7 +775,7 @@ def test_windows_scrollbar_has_one_center_and_uniform_purple_edges(lines, size, 
             log.scroll(step)
             app.renderer.render(app, app.layout)
             assert rail_cells(app, glyphs) == [track] * (9 - size) + thumb + [track]
-            assert images == [shift] * (2 if size == 1 else 4)
+            assert images == [shift] * (4 if size == 1 else 8)
 
 
 def test_scrollbar_hover_and_drag_use_solid_colors_until_the_pointer_leaves(monkeypatch):
@@ -799,7 +806,7 @@ def test_scrollbar_hover_and_drag_use_solid_colors_until_the_pointer_leaves(monk
             idle, solid = ["fg:#454a54", "fg:#846dc6"], ["fg:#55555c", "fg:#af87ff"]
             try:
                 await wait_for(lambda: colors() == idle)
-                inp.send_text("\x1b[<35;77;1M")            # the left edge of the wide clickable area
+                inp.send_text("\x1b[<35;80;1M")            # the last cell remains in the clickable area
                 await wait_for(lambda: colors() == solid)
                 inp.send_text("\x1b[<35;80;10M")           # below the track, but still at the right edge
                 await wait_for(lambda: colors() == idle)
@@ -885,7 +892,7 @@ def test_log_scrollbar_drag_keeps_the_exact_grab_position():
     body, rail = log.window().children
     body.content.create_content(76, 10)
     bar = rail.content.create_content(4, 10)
-    row = next(i for i in range(bar.line_count) if plain(bar.get_line(i)) == "   █")
+    row = next(i for i in range(bar.line_count) if plain(bar.get_line(i)) == "  ▐▌")
 
     def mouse(action, x, y):
         rail.content.mouse_handler(MouseEvent(Point(x, y), action, MouseButton.LEFT, frozenset()))
