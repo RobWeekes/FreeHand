@@ -1741,11 +1741,23 @@ def wrap(text: str, width: int) -> list[str]:
 
 
 def picker_body(title: str, rows: list[tuple[str, str]], shown: list[int], at: int, width: int, *,
-                subtitle: str = "", hint: str = "", height: int | None = None) -> Fragments:
+                subtitle: str = "", hint: str = "", height: int | None = None,
+                swatches: dict[int, str] | None = None) -> Fragments:
     """What a picker draws: the question, what it is about, the rows (the chosen one marked, in the accent, on a
     band) and the keys. A short list is read whole: its labels wrap, and details that do not fit beside them (or
     would sit far from a short label) go under them. A long list keeps a row each and cuts what does not fit.
     Widths are in terminal cells, so rows with CJK or emoji in them line up with the rest."""
+    swatch_width = 2 if swatches else 0
+
+    def mark(index: int, selected: bool, band: str = "") -> Fragments:
+        head = [("class:suggest.mark" + band, " ❯ ")] if selected else [("", "   ")]
+        if swatches:
+            if color := swatches.get(index):
+                head.extend([(f"fg:{color}" + band, "■"), (band.strip(), " ")])
+            else:
+                head.append((band.strip(), "  "))
+        return head
+
     out: Fragments = [("class:title", f" {fit(title, max(width - 2, 8))}\n")]
     for para in subtitle.splitlines():
         for line in wrap(para.strip(), max(width - 2, 8)):
@@ -1755,7 +1767,7 @@ def picker_body(title: str, rows: list[tuple[str, str]], shown: list[int], at: i
         out.append(("class:dim", "   nothing matches\n"))
     pos = shown.index(at) if at in shown else 0
     start = max(0, min(pos - PICKER_ROWS // 2, len(shown) - PICKER_ROWS))
-    room = max(width - 4, 12)                                 # after the mark, and a cell free at the right edge
+    room = max(width - 4 - swatch_width, 12)                   # leave a cell free at the right edge
     label_max = max([get_cwidth(rows[i][0]) for i in shown] or [0])
     detail_max = max([get_cwidth(rows[i][1]) for i in shown] or [0])
     short = len(rows) <= PICKER_SHORT
@@ -1768,18 +1780,18 @@ def picker_body(title: str, rows: list[tuple[str, str]], shown: list[int], at: i
         band = " class:band" if sel else ""
         desc = ("class:suggest.desc.selected" if sel else "class:suggest.desc") + band
         first, *more = wrap(label, label_w) if short else [fit(label, label_w)]
-        line: Fragments = [("class:suggest.mark" + band, " ❯ ") if sel else ("", "   "),
-                           (("class:suggest.selected" if sel else "class:suggest") + band, pad(first, label_w))]
+        line = mark(i, sel, band)
+        line.append((("class:suggest.selected" if sel else "class:suggest") + band, pad(first, label_w)))
         if detail_w:
             line.append((desc, "  " + pad(fit(detail, detail_w), detail_w)))
         used = sum(get_cwidth(t) for _, t in line)
         out += line + [(band.strip(), " " * max(width - used, 0) if sel else ""), ("", "\n")]
         for extra in more:
             out += [(("class:suggest.selected" if sel else "class:suggest") + band,
-                     pad("   " + extra, width if sel else 0)), ("", "\n")]
+                     pad(" " * (3 + swatch_width) + extra, width if sel else 0)), ("", "\n")]
         if stacked and detail:
             for extra in wrap(detail, room - 2):
-                out += [(desc, pad("     " + extra, width if sel else 0)), ("", "\n")]
+                out += [(desc, pad(" " * (5 + swatch_width) + extra, width if sel else 0)), ("", "\n")]
     if len(shown) > PICKER_ROWS:
         out.append(("class:dim", f"   {pos + 1} of {len(shown)}\n"))
     out.append(("class:dim", "\n " + fit(hint, max(width - 2, 8))))
@@ -1792,9 +1804,9 @@ def picker_body(title: str, rows: list[tuple[str, str]], shown: list[int], at: i
         start = max(0, min(pos - count // 2, len(shown) - count))
         for i in shown[start:start + count]:
             selected = i == at
-            out += [("class:suggest.mark" if selected else "", " ❯ " if selected else "   "),
-                    ("class:suggest.selected" if selected else "class:suggest",
-                     fit(rows[i][0], max(width - 4, 1))), ("", "\n")]
+            out += mark(i, selected)
+            out += [("class:suggest.selected" if selected else "class:suggest",
+                     fit(rows[i][0], max(width - 4 - swatch_width, 1))), ("", "\n")]
         if not shown:
             out.append(("class:dim", "   nothing matches\n"))
         out.append(("class:dim", f" {pos + 1 if shown else 0} of {len(shown)}\n"))
@@ -1834,11 +1846,12 @@ def _columns(app: Application[Any]) -> int:
 
 def select(title: str, rows: list[tuple[str, str]], *, style: Any, subtitle: str = "", initial: int = 0,
            filterable: bool = True, input: Any = None, output: Any = None, log: ScreenLog | None = None,
-           typed: tuple[str, str] | None = None, actions: dict[str, str] | None = None, keys: str = "") -> Any:
+           typed: tuple[str, str] | None = None, actions: dict[str, str] | None = None, keys: str = "",
+           swatches: dict[int, str] | None = None) -> Any:
     """An arrow-key list: ↑/↓ move, Enter picks, Esc cancels, typing filters. Returns the picked row's index.
     *typed* ("Use “{}”", detail): what was typed is offered as a row of its own when no label is exactly it, and
     returned as a str when picked. *actions* {key: name}: a key that ends the question with (name, index of the
-    row it was on, or None); *keys* says them in the hint."""
+    row it was on, or None); *keys* says them in the hint. *swatches* maps row indexes to optional RGB samples."""
     state = {"at": max(0, min(initial, len(rows) - 1)), "filter": ""}
     extra = len(rows)                                        # the index of the typed row
 
@@ -1859,7 +1872,7 @@ def select(title: str, rows: list[tuple[str, str]], *, style: Any, subtitle: str
         if filterable:
             hint += f" · filter: {state['filter']}" if state["filter"] else " · type to filter"
         return picker_body(title, every(), shown(), int(state["at"]), _columns(app), subtitle=subtitle, hint=hint,
-                           height=max(4, _rows(app) - (2 if log is not None else 0)))
+                           height=max(4, _rows(app) - (2 if log is not None else 0)), swatches=swatches)
 
     kb = KeyBindings()
 

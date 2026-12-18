@@ -6,13 +6,13 @@ import re
 import sys
 
 SETTING = "scrollbar_color"
-DEFAULT_COLOR = "#AF87FF"
+DEFAULT_COLOR = "#00AFFF"
 PRESETS = {
-    "default": DEFAULT_COLOR,
-    "teal": "#00AFFF",
+    "teal": DEFAULT_COLOR,
+    "lightblue": "#87AFFF",
     "skyblue": "#5F87FF",
     "blue": "#5F5FFF",
-    "lightblue": "#87AFFF",
+    "purple": "#AF87FF",
 }
 
 
@@ -24,8 +24,11 @@ def parse_color(value: object) -> str | None:
     if not isinstance(value, str):
         return None
     value = value.strip()
-    if value.lower() in PRESETS:
-        return PRESETS[value.lower()]
+    name = value.lower()
+    if name == "default":
+        return DEFAULT_COLOR
+    if name in PRESETS:
+        return PRESETS[name]
     if re.fullmatch(r"#?[0-9a-fA-F]{6}", value):
         return "#" + value.lstrip("#").upper()
     return None

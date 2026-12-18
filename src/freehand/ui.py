@@ -2539,10 +2539,16 @@ class Interactive:
                 presets = list(scrollbar.PRESETS.items())
                 custom = len(presets)
                 initial = next((i for i, (_, color) in enumerate(presets) if color == current), custom)
-                rows = [(name, f"{color} · current" if i == initial else color)
-                        for i, (name, color) in enumerate(presets)]
+                rows = [
+                    (name, color + (" · default" if color == scrollbar.DEFAULT_COLOR else "")
+                     + (" · current" if i == initial else ""))
+                    for i, (name, color) in enumerate(presets)
+                ]
                 rows.append(("Custom hex code", f"{current} · current" if initial == custom else "enter #RRGGBB"))
-                pick = self.select("Scrollbar color", rows, initial=initial, filterable=False)
+                swatches = {i: color for i, (_, color) in enumerate(presets)}
+                if initial == custom:
+                    swatches[custom] = current
+                pick = self.select("Scrollbar color", rows, initial=initial, filterable=False, swatches=swatches)
                 if pick is None:
                     return None
                 if pick == custom:

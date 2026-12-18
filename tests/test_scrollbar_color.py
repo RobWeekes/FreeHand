@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from freehand import scrollbar, session
+from freehand import scrollbar, session, tui
 from pty_driver import Pty, environment
 from repl_driver import wait_until
 
@@ -28,7 +28,8 @@ def test_scrollbar_color_script_saves_a_custom_color_and_rejects_invalid_input(t
 
 
 @pytest.mark.parametrize("name, color", [
-    ("default", "#AF87FF"), ("teal", "#00AFFF"), ("skyblue", "#5F87FF"), ("blue", "#5F5FFF"), ("lightblue", "#87AFFF"),
+    ("default", "#00AFFF"), ("teal", "#00AFFF"), ("lightblue", "#87AFFF"), ("skyblue", "#5F87FF"),
+    ("blue", "#5F5FFF"), ("purple", "#AF87FF"),
 ])
 def test_scrollbar_presets_save_hex_codes(name, color):
     assert scrollbar.set_color(name) == color
@@ -48,24 +49,27 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
     session.save_setting("auth", "none")
     session.save_setting("api_base", "http://127.0.0.1:1")
     session.save_setting("theme", "dark")
-    scrollbar.set_color("lightblue")
     env = environment(tmp_path, isolated_home, PROMPT_TOOLKIT_COLOR_DEPTH="DEPTH_24_BIT")
     term = Pty([], tmp_path, env, cols=80, rows=20)
     try:
         term.wait_for("Ask anything")
         term.send("/help\r")
         term.wait_for("ctrl+o")
-        wait_until(lambda: "38;2;94;122;178" in term.raw, what="the saved lightblue thumb at 70% opacity")
+        wait_until(lambda: "38;2;0;122;178" in term.raw, what="the default teal thumb at 70% opacity")
+        assert "scrollbar_color" not in session.read_settings()
 
         def pick_from(current):
             before = len(term.text)
             term.send("/scrollbar-color\r")
-            wait_until(lambda: f"❯ {current}" in term.text[before:], timeout=5,
-                       what=f"{current} highlighted in the picker")
+            wait_until(lambda: "↑↓ move" in term.text[before:] and f"❯ ■ {current}" in term.text[before:],
+                       timeout=5, what=f"{current} highlighted in the picker")
+            return term.text[before:]
 
-        pick_from("lightblue")
+        picker = pick_from("teal")
+        positions = [picker.index(f"■ {name}") for name in ("teal", "lightblue", "skyblue", "blue", "purple")]
+        assert positions == sorted(positions) and "#00AFFF · default · current" in picker
         start = len(term.raw)
-        term.send("\x1b[A\x1b[A\r")
+        term.send("\x1b[B\x1b[B\r")
         wait_until(lambda: "38;2;66;94;178" in term.raw[start:], what="the live skyblue thumb")
         assert session.read_settings()["scrollbar_color"] == "#5F87FF"
         pick_from("skyblue")
@@ -80,11 +84,26 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
         term.send("\x1b")
         wait_until(lambda: "Ask anything" in term.raw[start:], what="the draft after cancelling the picker")
         assert session.read_settings()["scrollbar_color"] == "#123456"
+        pick_from("Custom hex code")
+        start = len(term.raw)
+        term.send("\x1b[A\r")
+        wait_until(lambda: "38;2;122;94;178" in term.raw[start:], what="the purple thumb")
+        assert session.read_settings()["scrollbar_color"] == "#AF87FF"
         start = len(term.raw)
         term.send("/scrollbar-color default\r")
-        wait_until(lambda: "38;2;122;94;178" in term.raw[start:], what="the original purple thumb")
-        assert session.read_settings()["scrollbar_color"] == "#AF87FF"
+        wait_until(lambda: "38;2;0;122;178" in term.raw[start:], what="the reset teal thumb")
+        assert session.read_settings()["scrollbar_color"] == "#00AFFF"
         term.send("/quit\r")
         assert term.wait_exit() == 0
     finally:
         term.close()
+
+
+@pytest.mark.parametrize("height", [None, 4])
+def test_picker_swatch_keeps_its_foreground_in_regular_and_compact_layouts(height):
+    rows = [("teal", "#00AFFF"), ("purple", "#AF87FF")]
+    body = tui.picker_body("Scrollbar color", rows, [0, 1], 1, 25, height=height,
+                           swatches={0: "#00AFFF", 1: "#AF87FF"})
+    expected = ["fg:#00AFFF", "fg:#AF87FF"] if height is None else ["fg:#AF87FF"]
+    assert [ink.split()[0] for ink, text in body if text == "■"] == expected
+    assert "❯ ■ purple" in "".join(text for _, text in body)

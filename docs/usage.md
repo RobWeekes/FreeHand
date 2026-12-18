@@ -116,9 +116,10 @@ Text selected by the terminal itself (with `/mouse off` or its selection modifie
 | `/logout` | remove the ChatGPT sign-in or a saved key; asks which when there are several |
 | `/help`, `/quit` (or `/exit`) | commands by group and the keys; leave |
 
-In `/scrollbar-color`, use the arrow keys and Enter to choose `default` (`#AF87FF`), `teal` (`#00AFFF`),
-`skyblue` (`#5F87FF`), `blue` (`#5F5FFF`), `lightblue` (`#87AFFF`), or **Custom hex code**. A color applies immediately
-and is saved for future sessions. You can also use `/scrollbar-color #1AB2C3` directly. From the repository,
+In `/scrollbar-color`, use the arrow keys and Enter to choose a swatch: `teal` (`#00AFFF`, the default),
+`lightblue` (`#87AFFF`), `skyblue` (`#5F87FF`), `blue` (`#5F5FFF`), or `purple` (`#AF87FF`). Choose
+**Custom hex code** to enter your own. A color applies immediately and is saved for future sessions. You can also use
+`/scrollbar-color #1AB2C3` directly. From the repository,
 `uv run scripts/freehand-scrollbar-color '#1AB2C3'` sets the same preference for the next launch. Run the script
 without an argument to enter a color interactively, or press Enter at its prompt to use teal (`#00AFFF`).
 
