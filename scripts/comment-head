@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage: scripts/comment-head [--dry-run] [--repo OWNER/REPO] [--ref GIT_REF] markdown-file [markdown-file ...]
+
+Post one or more Markdown files as separate comments on the current GitHub repo
+commit. Files are posted in the order provided.
+
+Options:
+  --dry-run        Resolve target and validate files without posting.
+  --repo          Override repository derived from origin, e.g. RobWeekes/dating-app.
+  --ref           Git ref to comment on. Defaults to HEAD.
+  -h, --help      Show this help.
+USAGE
+}
+
+die() {
+  echo "comment-head: $*" >&2
+  exit 1
+}
+
+derive_repo_from_remote() {
+  local remote_url="$1"
+  local without_suffix="${remote_url%.git}"
+
+  case "$without_suffix" in
+    git@github.com:*)
+      printf '%s\n' "${without_suffix#git@github.com:}"
+      ;;
+    ssh://git@github.com/*)
+      printf '%s\n' "${without_suffix#ssh://git@github.com/}"
+      ;;
+    https://github.com/*)
+      printf '%s\n' "${without_suffix#https://github.com/}"
+      ;;
+    http://github.com/*)
+      printf '%s\n' "${without_suffix#http://github.com/}"
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+dry_run=false
+repo_override=""
+target_ref="HEAD"
+comment_files=()
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run)
+      dry_run=true
+      shift
+      ;;
+    --repo)
+      [[ $# -ge 2 ]] || die "--repo requires OWNER/REPO"
+      repo_override="$2"
+      shift 2
+      ;;
+    --ref)
+      [[ $# -ge 2 ]] || die "--ref requires a git ref"
+      target_ref="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      while [[ $# -gt 0 ]]; do
+        comment_files+=("$1")
+        shift
+      done
+      ;;
+    -*)
+      die "unknown option: $1"
+      ;;
+    *)
+      comment_files+=("$1")
+      shift
+      ;;
+  esac
+done
+
+[[ ${#comment_files[@]} -gt 0 ]] || die "provide at least one Markdown file"
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+sha="$(git rev-parse "$target_ref")"
+remote_url="$(git remote get-url origin)"
+
+if [[ -n "$repo_override" ]]; then
+  repo="$repo_override"
+else
+  repo="$(derive_repo_from_remote "$remote_url")" \
+    || die "could not derive OWNER/REPO from origin: $remote_url"
+fi
+
+[[ "$repo" == */* ]] || die "repository must be OWNER/REPO, got: $repo"
+
+for file in "${comment_files[@]}"; do
+  [[ -f "$file" ]] || die "file not found: $file"
+  [[ -r "$file" ]] || die "file is not readable: $file"
+done
+
+echo "Target: ${repo}@${sha}"
+echo "Comments: ${#comment_files[@]} file(s)"
+
+if [[ "$dry_run" == true ]]; then
+  for file in "${comment_files[@]}"; do
+    echo "Would post: $file"
+  done
+  exit 0
+fi
+
+command -v gh >/dev/null 2>&1 || die "gh CLI is required"
+
+index=1
+for file in "${comment_files[@]}"; do
+  url="$(
+    gh api "repos/${repo}/commits/${sha}/comments" \
+      --method POST \
+      --field "body=@${file}" \
+      --jq '.html_url'
+  )"
+  echo "Posted ${index}/${#comment_files[@]}: ${url}"
+  index=$((index + 1))
+done
