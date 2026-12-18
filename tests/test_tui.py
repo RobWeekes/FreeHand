@@ -32,6 +32,16 @@ def test_select_moves_with_arrows_filters_by_typing_and_cancels():
     assert pick("\r", rows, initial=2) == 2
 
 
+def test_effort_is_suggested_before_export(tmp_path):
+    with create_pipe_input() as inp:
+        app = ui.Interactive(session.create(tmp_path, interactive=True), tmp_path, pt_input=inp, pt_output=DummyOutput())
+        area = app.make_prompt()
+        area.buffer.insert_text("/")
+        assert [name for _, name, _ in area.menu] == list(ui.COMMANDS)
+        area.buffer.insert_text("e")
+        assert [name for _, name, _ in area.menu[:2]] == ["/effort", "/export"]
+
+
 def test_pasted_text_and_images_become_placeholders_that_expand_when_sent(tmp_path):
     (tmp_path / "shot.png").write_bytes(PNG)
     app = ui.Interactive(session.create(tmp_path, interactive=True), tmp_path, pt_output=DummyOutput())
