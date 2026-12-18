@@ -569,9 +569,13 @@ class LogScrollbar(UIControl):
         def line(row: int) -> Fragments:
             if not start <= row < start + size:
                 return [("class:rule", " ▕▏ ")]
-            if size == 1:
-                return [("class:accent", " ◖◗ ")]
-            shape = "╭╮" if row == start else "╰╯" if row == start + size - 1 else "▐▌"
+            # Filled bevels meet the half-blocks at full width without an outlined cap.
+            shape = "▐▌"
+            if size > 1:
+                if row == start:
+                    shape = "🭇🬼"
+                elif row == start + size - 1:
+                    shape = "🭢🭗"
             return [("class:accent", f" {shape} ")]
 
         return UIContent(line_count=height, get_line=line)

@@ -683,11 +683,12 @@ def test_log_scrollbar_tracks_the_view_and_keeps_dragging_over_text(column):
     assert not draw()
     for i in range(50):
         r.c.print(f"line {i}")
-    assert draw() == [" ▕▏ "] * 8 + [" ╭╮ ", " ╰╯ "]
+    assert draw(height=15) == [" ▕▏ "] * 11 + [" 🭇🬼 ", " ▐▌ ", " ▐▌ ", " 🭢🭗 "]
+    assert draw() == [" ▕▏ "] * 8 + [" 🭇🬼 ", " 🭢🭗 "]
     mouse(MouseEventType.MOUSE_DOWN, 0)
     mouse(MouseEventType.MOUSE_UP, 0)
-    assert draw()[0] == " ╭╮ " and log.top == 0
-    assert draw(60, 6)[0] == " ◖◗ " and log.top == 0
+    assert draw() == [" 🭇🬼 ", " 🭢🭗 "] + [" ▕▏ "] * 8 and log.top == 0
+    assert draw(60, 6) == [" ▐▌ "] + [" ▕▏ "] * 5 and log.top == 0
     mouse(MouseEventType.MOUSE_DOWN, 0)
     mouse(MouseEventType.MOUSE_MOVE, 3, body)
     assert 0 < log.offset < 44
