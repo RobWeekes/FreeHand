@@ -22,6 +22,7 @@ from prompt_toolkit.application import Application
 from prompt_toolkit.application.current import get_app
 from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.clipboard import ClipboardData
+from prompt_toolkit.data_structures import Point
 from prompt_toolkit.document import Document
 from prompt_toolkit.enums import EditingMode
 from prompt_toolkit.filters import (
@@ -145,6 +146,9 @@ def hold_screen(app: Application[Any]) -> None:
     and the host leaves it once, at the end. Erasing goes to the top left by absolute position: after a resize the
     terminal may have moved the cursor, and prompt_toolkit's relative moves would then draw everything askew."""
     renderer = app.renderer
+    # Interactive.run already entered the alternate screen. A second DECSET 1049 at picker handoff can
+    # replace the buffer under ConPTY, losing its dimensions and cursor position.
+    renderer._in_alternate_screen = True
     reset, render = renderer.reset, renderer.render
 
     def render_unless_done(app: Any, layout: Any, is_done: bool = False) -> None:
@@ -152,6 +156,12 @@ def hold_screen(app: Application[Any]) -> None:
             renderer.output.cursor_goto(0, 0)
             renderer.output.flush()
             return
+        # A resize can precede the signal, or arrive before prompt_toolkit takes its first size sample.
+        # Its diff then drops the old screen but still moves relative to the old cursor.
+        if renderer._last_size != renderer.output.get_size():
+            renderer._cursor_pos = Point(0, 0)
+        if renderer._cursor_pos == (0, 0):
+            renderer.output.cursor_goto(0, 0)
         render(app, layout, is_done)
 
     def erase(leave_alternate_screen: bool = True) -> None:
@@ -559,7 +569,7 @@ def _scrollbar_image(ink: str, half_width: int, top: bool, bottom: bool) -> str:
                        for x in range(half_width))
         padding = "?" * (10 - half_width)
         bands.append(padding + half + half[::-1] + padding)
-    return f"\x1b[2D\x1bP7;1q{ink}{'-'.join(bands)}\x1b\\\x1b[2C"
+    return f"\x1bP7;1q{ink}{'-'.join(bands)}\x1b\\"
 
 
 class LogScrollbar(UIControl):
@@ -587,6 +597,7 @@ class LogScrollbar(UIControl):
         self.start = self.travel * top / (total - height)
         start, size = round(self.start), self.size
         rail_ink = None
+        right = log.width + self.width
         if log.sixel and width >= self.width:
             color = get_app().renderer.style.get_attrs_for_style_str("class:rule").color
             if color and re.fullmatch(r"[0-9a-fA-F]{6}", color):
@@ -600,6 +611,9 @@ class LogScrollbar(UIControl):
             first, last = row == start, row == start + size - 1
             # Windows Terminal's xterm palette entry 141 is exactly #AF87FF; Sixel RGB percentages round it.
             image = _scrollbar_image("#141" if thumb else rail_ink, 5 if thumb else 1, first, last)
+            # Sixel can move the terminal cursor. Anchor each image and restore the exact position expected
+            # by the text renderer, so displacement cannot accumulate down the rail or into the picker.
+            image = f"\x1b[{row + 1};{right - 2}H{image}\x1b[{row + 1};{right}H"
             # Clear both cells before drawing. Different styles tell prompt_toolkit when an image changed.
             style = f"class:accent.thumb-{int(first)}{int(last)}" if thumb else "class:rule.rail"
             return [(style, "   "), ("[ZeroWidthEscape]", image), (style, " ")]
@@ -1705,6 +1719,9 @@ def _modal(parts: list[Any], kb: KeyBindings, *, style: Any, input: Any, output:
     def _(event: Any) -> None:
         event.app.renderer.clear()
 
+    if log is not None and refresh is None:
+        # Idle pickers still need to notice resizes missed between applications or before the first size poll.
+        refresh = 0.25
     app: Application[Any] = Application(
         layout=Layout(HSplit(parts if log is None else [log.window(), Window(height=1), *parts]),
                       focused_element=focus),

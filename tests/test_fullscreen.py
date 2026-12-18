@@ -1,13 +1,17 @@
 """The interactive session as a person runs it: its own process on a full screen in a pseudo-terminal."""
 from __future__ import annotations
 
+import fcntl
 import re
+import struct
+import termios
 
 import pytest
 
 from fakes import FakeResponses, say
 from freehand import session
 from pty_driver import Pty, environment
+from repl_driver import wait_until
 
 
 @pytest.fixture
@@ -43,6 +47,52 @@ def test_quitting_gives_the_terminal_back_as_it_was(started):
     # what was said stays in the scrollback, written out once the alternate screen is gone
     after = re.sub(r"\x1b\[[0-9;?]*[@-~]", "", started.raw.rsplit("\x1b[?1049l", 1)[-1])
     assert "› hi" in after and "hello hello" in after and after.index("hello") < after.index("Session saved")
+
+
+def test_effort_picker_shares_the_screen_and_follows_an_immediate_resize(tmp_path, isolated_home):
+    session.set_trust(tmp_path, True)
+    session.save_setting("auth", "none")
+    session.save_setting("api_base", "http://127.0.0.1:1")
+    session.save_setting("theme", "dark")
+    env = environment(tmp_path, isolated_home, WT_SESSION="test")
+    for key in ("TMUX", "STY"):
+        env.pop(key, None)
+    term = Pty(["--effort", "high"], tmp_path, env, cols=80, rows=20)
+    try:
+        term.wait_for("Ask anything")
+        term.send("\x1b[?61;4;6;7;14;21;22;23;24;28;32;42c/help\r")
+        term.wait_for("ctrl+o")
+        term.send("/effort\r")
+        term.wait_for("Reasoning effort")
+        term.wait_for("↑↓ move")
+        assert term.raw.count("\x1b[?1049h") == 1
+        start = len(term.raw)
+        # The PTY has no controlling process group to receive SIGWINCH, as with a missed resize at handoff.
+        fcntl.ioctl(term.master, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 130, 0, 0))
+        def check_frame(start):
+            wait_until(lambda: "↑↓ move" in term.raw[start:], timeout=5, what="maximized effort picker")
+            frame = term.raw[start:].split("↑↓ move", 1)[0]
+            rail = re.findall(r"\x1b\[(\d+);128H\x1bP7;1q", frame)
+            picker = frame.split("Reasoning effort", 1)[1]
+            # The rest of the screen is the list plus one blank row between it and the log.
+            assert list(map(int, rail)) == list(range(1, 32 - picker.count("\n") - 1))
+
+        check_frame(start)
+        for key, label in [("A", "medium"), ("A", "low"), ("B", "medium")]:
+            start, before = len(term.raw), term.text
+            term.send(f"\x1b[{key}")
+            wait_until(lambda: f"❯ {label}" in term.text[len(before):], timeout=5, what=f"select {label}")
+            assert "\x1b[0;0H" in term.raw[start:]
+        start = len(term.raw)
+        term.send("\x04")
+        check_frame(start)
+        term.send("\r")
+        term.wait_for("Reasoning effort: medium")
+        term.send("/quit\r")
+        assert term.wait_exit() == 0
+        assert term.raw.count("\x1b[?1049h") == term.raw.count("\x1b[?1049l") == 1
+    finally:
+        term.close()
 
 
 def test_shortcuts_can_be_paged_in_a_small_terminal(tmp_path, isolated_home):

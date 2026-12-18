@@ -708,7 +708,8 @@ def test_windows_scrollbar_has_one_center_and_uniform_purple_edges(lines, size, 
 
     def pixels(image):
         # Compare all pixels, including the transparent margins and the joins between terminal rows.
-        prefix, suffix = "\x1b[2D\x1bP7;1q", "\x1b\\\x1b[2C"
+        row = int(image[2:image.index(";")])
+        prefix, suffix = f"\x1b[{row};78H\x1bP7;1q", f"\x1b\\\x1b[{row};80H"
         assert image.startswith(prefix) and image.endswith(suffix)
         content = image[len(prefix):-len(suffix)]
         ink = "#141" if content.startswith("#141") else "#0;2;33;33;36#0"
@@ -735,6 +736,7 @@ def test_windows_scrollbar_has_one_center_and_uniform_purple_edges(lines, size, 
             edge = [".......######.......", "......########......"]
             rows = edge + [".....##########....."] * (20 * size - 4) + edge[::-1]
             thumb = [("#141", rows[y:y + 20]) for y in range(0, len(rows), 20)]
+            assert [image.split(";")[0] for image in images] == [f"\x1b[{i}" for i in range(1, 11)]
             assert [pixels(image) for image in images] == [rail] * (10 - size) + thumb
             images.clear()
             app.renderer.render(app, app.layout)
