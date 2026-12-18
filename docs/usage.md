@@ -79,7 +79,7 @@ input and a footer with the model, context use and cost.
 | Esc Esc | clear the input (↑ brings it back), or rewind to before one of your messages |
 | Ctrl-V | paste an image (or drag an image file in) |
 | Ctrl-O | show the commands' output in full (a running one as it comes), and fold it again |
-| PgUp, PgDn | scroll the conversation |
+| PgUp, PgDn | scroll the conversation; with mouse capture on, use the wheel or click or drag the right scrollbar |
 | Ctrl-D | quit; the conversation stays in the terminal's scrollback (while the model works, a second Ctrl-D) |
 | `?` | list the shortcuts |
 

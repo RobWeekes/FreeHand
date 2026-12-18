@@ -29,7 +29,7 @@ from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.key_binding.bindings.vi import TextObjectType, create_operator_decorator, vi_register_names
 from prompt_toolkit.key_binding.vi_state import InputMode
 from prompt_toolkit.keys import Keys
-from prompt_toolkit.layout import ConditionalContainer, HSplit, Layout, Window
+from prompt_toolkit.layout import ConditionalContainer, HSplit, Layout, VSplit, Window
 from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl, UIContent, UIControl
 from prompt_toolkit.layout.dimension import Dimension
 from prompt_toolkit.mouse_events import MouseButton, MouseEvent, MouseEventType
@@ -417,8 +417,10 @@ class ScreenLog:
             join = wrapped
         return textwrap.dedent("\n".join(out)) if len(out) > 1 else "\n".join(out)
 
-    def window(self) -> Window:
-        return Window(LogControl(self), wrap_lines=False)
+    def window(self) -> VSplit:
+        # Keep the text width stable when the log starts or stops overflowing.
+        control = LogControl(self)
+        return VSplit([Window(control, wrap_lines=False), Window(control.bar, width=2)])
 
 
 def cells(text: str, start: int, end: int) -> str:
@@ -528,29 +530,87 @@ class LogConsole:
             self.log.splice(self.starts[n], "".join(texts), whole=n == 0 and not preserve_view)
 
 
+class LogScrollbar(UIControl):
+    """Both columns, including the padding, accept clicks and drags."""
+
+    def __init__(self, control: LogControl) -> None:
+        self.control = control
+        self.grab: int | None = None  # row within the thumb where the drag began
+        self.start = self.size = self.travel = 0
+
+    def create_content(self, width: int, height: int) -> UIContent:
+        log = self.control.log
+        with log.lock:
+            total, top = log._count(), log.top
+        if height < 2 or total <= height:
+            self.grab, self.travel = None, 0
+            return UIContent()
+        self.size = max(1, min(height - 1, round(height * height / total)))
+        self.travel = height - self.size
+        self.start = round(self.travel * top / (total - height))
+        thumb = range(self.start, self.start + self.size)
+        return UIContent(line_count=height, get_line=lambda row: [
+            ("class:accent", " ▌") if row in thumb else ("class:rule", " ▎")])
+
+    def press(self, row: int) -> None:
+        if not self.travel:
+            return
+        if self.start <= row < self.start + self.size:
+            self.grab = row - self.start
+        else:  # Clicking the track centres the thumb there, ready to drag.
+            self.grab = self.size // 2
+            self.drag(row)
+
+    def drag(self, row: int) -> None:
+        if self.grab is None or not self.travel:
+            return
+        pos = min(self.travel, max(0, row - self.grab))
+        log = self.control.log
+        with log.lock:
+            limit = max(0, log._count() - log.height)
+            log.offset = round(limit * (self.travel - pos) / self.travel)
+        log.on_change()
+
+    def mouse_handler(self, mouse_event: MouseEvent) -> Any:
+        return self.control.mouse_handler(mouse_event, on_bar=True)
+
+
 class LogControl(UIControl):
     def __init__(self, log: ScreenLog) -> None:
         self.log = log
+        self.bar = LogScrollbar(self)
 
     def create_content(self, width: int, height: int) -> UIContent:
         if width != self.log.width:
-            self.log.width = width
+            # Reflow uses the pane height to restore the first visible line.
+            self.log.width, self.log.height = width, height
             self.log.on_width(width)
         lines = self.log.view(height)
         return UIContent(get_line=lambda i: lines[i], line_count=len(lines))
 
-    def mouse_handler(self, mouse_event: MouseEvent) -> Any:
+    def mouse_handler(self, mouse_event: MouseEvent, *, on_bar: bool = False) -> Any:
+        # A drag can cross from the scrollbar into the text or vice versa.
         kind, at = mouse_event.event_type, mouse_event.position
         if kind == MouseEventType.SCROLL_UP:
             self.log.scroll(3)
         elif kind == MouseEventType.SCROLL_DOWN:
             self.log.scroll(-3)
         elif kind == MouseEventType.MOUSE_DOWN and mouse_event.button == MouseButton.LEFT:
-            self.log.press(at.y, at.x)
+            self.bar.grab = None
+            if on_bar:
+                self.bar.press(at.y)
+            else:
+                self.log.press(at.y, at.x)
         elif kind == MouseEventType.MOUSE_MOVE and mouse_event.button == MouseButton.LEFT:
-            self.log.drag(at.y, at.x)
+            if self.bar.grab is not None:
+                self.bar.drag(at.y)
+            else:
+                self.log.drag(at.y, self.log.width if on_bar else at.x)
         elif kind == MouseEventType.MOUSE_UP:
-            self.log.release()
+            if self.bar.grab is not None:
+                self.bar.grab = None
+            else:
+                self.log.release()
         else:
             return NotImplemented
         return None

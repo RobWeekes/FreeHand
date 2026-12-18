@@ -12,11 +12,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from prompt_toolkit.data_structures import Size
+from prompt_toolkit.data_structures import Point, Size
 from prompt_toolkit.document import Document
 from prompt_toolkit.history import InMemoryHistory
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.layout.processors import TransformationInput
+from prompt_toolkit.mouse_events import MouseButton, MouseEvent, MouseEventType
 from prompt_toolkit.output import DummyOutput
 from prompt_toolkit.utils import get_cwidth
 from rich.console import Console
@@ -549,6 +550,41 @@ def test_ctrl_d_while_the_model_works_asks_in_a_flash_not_in_the_conversation(tm
         assert drv.rc == 0
     finally:
         srv.close()
+
+
+@pytest.mark.parametrize("column", [0, 1])
+def test_log_scrollbar_tracks_the_view_and_keeps_dragging_over_text(column):
+    r, log, _ = screen(width=80)
+    body, rail = log.window().children
+    assert rail.preferred_width(80).preferred == 2
+    copied = []
+    log.on_copy = copied.append
+
+    def draw(width=80, height=10):
+        body.content.create_content(width, height)
+        bar = rail.content.create_content(2, height)
+        return [plain(bar.get_line(i)) for i in range(bar.line_count)]
+
+    def mouse(action, row, target=rail):
+        event = MouseEvent(Point(column, row), action, MouseButton.LEFT, frozenset())
+        target.content.mouse_handler(event)
+
+    assert not draw()
+    for i in range(50):
+        r.c.print(f"line {i}")
+    assert draw() == [" ▎"] * 8 + [" ▌"] * 2
+    mouse(MouseEventType.MOUSE_DOWN, 0)
+    mouse(MouseEventType.MOUSE_UP, 0)
+    assert draw()[0] == " ▌" and log.top == 0
+    assert draw(60, 6)[0] == " ▌" and log.top == 0
+    mouse(MouseEventType.MOUSE_DOWN, 0)
+    mouse(MouseEventType.MOUSE_MOVE, 3, body)
+    assert 0 < log.offset < 44
+    mouse(MouseEventType.MOUSE_MOVE, 5)
+    mouse(MouseEventType.MOUSE_UP, 5)
+    assert log.offset == 0 and log.sel is None and not copied
+    mouse(MouseEventType.SCROLL_UP, 2)
+    assert log.offset == 3
 
 
 def test_resizing_while_scrolled_back_keeps_the_place():
