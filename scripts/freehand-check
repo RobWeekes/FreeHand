@@ -1,0 +1,4 @@
+#!/usr/bin/env python3
+from freehand_fork import main
+
+raise SystemExit(main('check'))

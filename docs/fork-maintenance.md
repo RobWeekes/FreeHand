@@ -4,6 +4,8 @@ Keep `main` as a mirror of Microsoft’s `main`. Develop and run the customized 
 `feature/terminal-selection-paste-scrollbar`. Merge updates **from `main` into the feature branch**, not the reverse.
 This preserves the published commits without rebasing or force-pushing.
 
+Use the [maintenance helpers](#6-automate-maintenance) for day-to-day updates. Sections 1–4 explain the manual steps.
+
 ## 1. Check for updates
 
 Use a separate WSL shell. Close Freehand instances running from this checkout before switching branches.
@@ -72,7 +74,8 @@ Exit with `/quit`. The system’s `freehand` command may still launch a separate
 `site-packages`; make future changes in the checkout and commit them to the feature branch.
 
 If checks fail, leave the feature branch unpublished until you have fixed and retested it. Otherwise review the
-outgoing commits, confirm the working tree is clean and the feature branch is checked out, then publish:
+outgoing commits, confirm the working tree is clean and the feature branch is checked out, then publish. The
+manual push below does not enforce that `HEAD` is the tested commit; rerun checks if you commit more changes.
 
 ```bash
 git status --short --branch
@@ -103,29 +106,42 @@ Open a new Bash shell and run `type freehand freehand-stock` to verify both alia
 Both commands use the same Freehand configuration and session history by default. To undo this setup, remove the two
 alias lines from `~/.bashrc` and open a new shell.
 
-## 6. My recommendation: automate the maintenance
+## 6. Automate maintenance
 
-Keep checking, updating and publishing separate so you can review changes before sharing them. These are proposed
-helpers, not installed commands. Until they exist, use the manual steps in sections 1–4.
+Run the helpers from this checkout in a separate WSL shell. They use Git, Python 3.10+ and, for updates, `uv`.
+They are not installed as global commands and do not run when Freehand starts.
 
-| Proposed command | What it should do |
+```bash
+cd ~/FreeHand
+./scripts/freehand-check
+./scripts/freehand-update
+./scripts/freehand-publish
+```
+
+Run one command at a time and stop on errors. Each script acts on the checkout it lives in, so you can also invoke
+it by absolute path from another directory.
+
+| Command | What it does |
 |---|---|
-| `freehand-check` | Fetch and list incoming commits without changing local branches or working files. |
-| `freehand-update` | Sync the mirror, merge into the custom branch, refresh dependencies and run the checks. |
-| `freehand-publish` | Show outgoing commits and push the verified custom branch only after confirmation. |
+| `freehand-check` | Lists incoming Microsoft and fork-only `main` commits without changing branches or files. |
+| `freehand-update` | Fast-forwards **local** `main`, merges into the custom branch, syncs `.venv` and runs checks. |
+| `freehand-publish` | Shows outgoing commits and pushes only the verified custom-branch commit after you type `yes`. |
 
-The update and publish helpers should verify the repository, remotes and branch, and stop on uncommitted changes.
-Stop on divergence, merge conflicts or failed checks. Never discard local changes, force-push or replace the fallback
-installation. Before publishing, confirm that the current commit is the one that passed verification.
+Start update and publish on `feature/terminal-selection-paste-scrollbar` with a clean working tree. The scripts
+check the `origin` and `upstream` GitHub URLs, including the `origin` push URL. Update refuses to move a diverged
+mirror or custom branch. If a merge conflicts, resolve it or abort it as described in section 3, then rerun update.
+Local `main` may already have advanced. If checks fail or you commit more changes, rerun update before publishing.
+Verification is stored in a local Git ref; it does not transfer to a new clone. The fallback installation is untouched.
 
-Run updates deliberately, not every time Freehand starts. This lets you choose when to try upstream changes.
+To update your fork’s **remote** `main`, review the incoming commits with `freehand-check` and run the explicit mirror
+push in section 2 when you are ready. Neither `freehand-update` nor `freehand-publish` pushes `main`.
 
 ## 7. Recommended maintenance schedule
 
 | When | Action |
 |---|---|
 | Daily, if useful | Check for new Microsoft commits without merging them. |
-| Weekly | Sync `main`, merge updates into the customized branch, test and publish verified changes. |
+| Weekly | Run `freehand-update`, then review and publish verified changes with `freehand-publish`. |
 | After an important upstream fix | Review and integrate the fix promptly rather than waiting for the weekly update. |
-| After your own improvements | Test, commit and push your work on the customized branch. |
+| After your own improvements | Commit your work on the customized branch, then run update and publish. |
 | Before a major experiment | Branch off the customized branch so you can return to the stable version. |
