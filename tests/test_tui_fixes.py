@@ -3,6 +3,7 @@ that say why and how long, a resumed session that reads as it did live, and the 
 agents have (/fork, vim keys, search, /resume across folders, commands of your own)."""
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
@@ -12,10 +13,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from prompt_toolkit.application import Application
 from prompt_toolkit.data_structures import Point, Size
 from prompt_toolkit.document import Document
 from prompt_toolkit.history import InMemoryHistory
 from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.layout import Layout
 from prompt_toolkit.layout.processors import TransformationInput
 from prompt_toolkit.mouse_events import MouseButton, MouseEvent, MouseEventType
 from prompt_toolkit.output import DummyOutput
@@ -660,17 +663,17 @@ def test_paste_shortcuts_undo_and_redo_edit_the_draft(tmp_path, monkeypatch):
         srv.close()
 
 
-@pytest.mark.parametrize("column", [0, 1])
+@pytest.mark.parametrize("column", range(4))
 def test_log_scrollbar_tracks_the_view_and_keeps_dragging_over_text(column):
     r, log, _ = screen(width=80)
     body, rail = log.window().children
-    assert rail.preferred_width(80).preferred == 2
+    assert rail.preferred_width(80).preferred == 4
     copied = []
     log.on_copy = copied.append
 
     def draw(width=80, height=10):
         body.content.create_content(width, height)
-        bar = rail.content.create_content(2, height)
+        bar = rail.content.create_content(4, height)
         return [plain(bar.get_line(i)) for i in range(bar.line_count)]
 
     def mouse(action, row, target=rail):
@@ -680,11 +683,11 @@ def test_log_scrollbar_tracks_the_view_and_keeps_dragging_over_text(column):
     assert not draw()
     for i in range(50):
         r.c.print(f"line {i}")
-    assert draw() == [" ▎"] * 8 + [" ▌"] * 2
+    assert draw() == [" ▕▏ "] * 8 + [" ╭╮ ", " ╰╯ "]
     mouse(MouseEventType.MOUSE_DOWN, 0)
     mouse(MouseEventType.MOUSE_UP, 0)
-    assert draw()[0] == " ▌" and log.top == 0
-    assert draw(60, 6)[0] == " ▌" and log.top == 0
+    assert draw()[0] == " ╭╮ " and log.top == 0
+    assert draw(60, 6)[0] == " ◖◗ " and log.top == 0
     mouse(MouseEventType.MOUSE_DOWN, 0)
     mouse(MouseEventType.MOUSE_MOVE, 3, body)
     assert 0 < log.offset < 44
@@ -693,6 +696,64 @@ def test_log_scrollbar_tracks_the_view_and_keeps_dragging_over_text(column):
     assert log.offset == 0 and log.sel is None and not copied
     mouse(MouseEventType.SCROLL_UP, 2)
     assert log.offset == 3
+
+
+@pytest.mark.parametrize("up", [True, False])
+def test_log_scrollbar_drag_pans_through_intermediate_views(up):
+    start, end = (0, 100) if up else (900, 800)
+    first, second = (10, 9) if up else (1, 2)
+
+    async def run():
+        log = tui.ScreenLog()
+        log.write("line\n" * 910)
+        log.scroll(start)
+        with create_pipe_input() as inp:
+            app = Application(layout=Layout(log.window()), full_screen=True, mouse_support=True,
+                              input=inp, output=Sized(80, 10))
+            seen = []
+
+            def rendered(_):
+                seen.append(log.offset)
+                if log.offset == end and not app.is_done:
+                    app.exit()
+
+            app.after_render += rendered
+
+            def drag():
+                # Move one row from the thumb, then release over the text.
+                inp.send_text(f"\x1b[<0;80;{first}M\x1b[<32;50;{second}M\x1b[<0;50;{second}m")
+
+            await asyncio.wait_for(app.run_async(pre_run=drag), timeout=5)
+        return seen
+
+    seen = asyncio.run(run())
+    assert seen == sorted(seen, reverse=not up) and seen[0] == start and seen[-1] == end
+    assert len(set(seen)) >= 4
+
+
+def test_log_scrollbar_drag_keeps_the_exact_grab_position():
+    log = tui.ScreenLog()
+    log.write("line\n" * 910)
+    log.scroll(135)
+    body, rail = log.window().children
+    body.content.create_content(76, 10)
+    bar = rail.content.create_content(4, 10)
+    row = next(i for i in range(bar.line_count) if bar.get_line(i)[0][0] == "class:accent")
+
+    def mouse(action, x, y):
+        rail.content.mouse_handler(MouseEvent(Point(x, y), action, MouseButton.LEFT, frozenset()))
+
+    mouse(MouseEventType.MOUSE_DOWN, 0, row)
+    mouse(MouseEventType.MOUSE_MOVE, 3, row)
+    assert log.offset == 135
+    mouse(MouseEventType.MOUSE_MOVE, 3, row - 1)
+    assert log.offset == 235
+    mouse(MouseEventType.MOUSE_MOVE, 3, row)
+    assert log.offset == 135
+    mouse(MouseEventType.MOUSE_MOVE, 3, 0)
+    assert log.offset == 900
+    mouse(MouseEventType.MOUSE_MOVE, 3, 9)
+    assert log.offset == 0
 
 
 def test_resizing_while_scrolled_back_keeps_the_place():

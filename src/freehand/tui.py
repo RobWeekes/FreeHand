@@ -9,6 +9,7 @@ moves back.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import textwrap
@@ -17,6 +18,7 @@ import time
 from typing import Any, Callable, Protocol
 
 from prompt_toolkit.application import Application
+from prompt_toolkit.application.current import get_app
 from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.clipboard import ClipboardData
 from prompt_toolkit.document import Document
@@ -236,12 +238,12 @@ class ScreenLog:
 
     def view(self, height: int) -> list[Fragments]:
         with self.lock:
-            lines = self.lines[:self._count()]
+            count = self._count()
             self.page, self.height = max(height - 2, 1), height
-            self.offset = min(self.offset, max(len(lines) - height, 0))
-            end = len(lines) - self.offset
+            self.offset = min(self.offset, max(count - height, 0))
+            end = count - self.offset
             self.top = max(end - height, 0)
-            shown = lines[self.top:end]
+            shown = self.lines[self.top:end]
             sel, query, found = self._ordered(), self.query.lower(), self.found
         out = []
         for n, line in enumerate(shown, self.top):
@@ -429,7 +431,7 @@ class ScreenLog:
     def window(self) -> VSplit:
         # Keep the text width stable when the log starts or stops overflowing.
         control = LogControl(self)
-        return VSplit([Window(control, wrap_lines=False), Window(control.bar, width=2)])
+        return VSplit([Window(control, wrap_lines=False), Window(control.bar, width=control.bar.width)])
 
 
 def cells(text: str, start: int, end: int) -> str:
@@ -540,12 +542,16 @@ class LogConsole:
 
 
 class LogScrollbar(UIControl):
-    """Both columns, including the padding, accept clicks and drags."""
+    """The whole rail, including the padding, accepts clicks and drags."""
+
+    width = 4
 
     def __init__(self, control: LogControl) -> None:
         self.control = control
-        self.grab: int | None = None  # row within the thumb where the drag began
-        self.start = self.size = self.travel = 0
+        self.grab: float | None = None  # keep the thumb's exact position when the drag began
+        self.start = 0.0
+        self.row = self.size = self.travel = self.target = 0
+        self.pan: asyncio.Task[None] | None = None
 
     def create_content(self, width: int, height: int) -> UIContent:
         log = self.control.log
@@ -553,32 +559,86 @@ class LogScrollbar(UIControl):
             total, top = log._count(), log.top
         if height < 2 or total <= height:
             self.grab, self.travel = None, 0
+            self.stop_pan()
             return UIContent()
         self.size = max(1, min(height - 1, round(height * height / total)))
         self.travel = height - self.size
-        self.start = round(self.travel * top / (total - height))
-        thumb = range(self.start, self.start + self.size)
-        return UIContent(line_count=height, get_line=lambda row: [
-            ("class:accent", " ▌") if row in thumb else ("class:rule", " ▎")])
+        self.start = self.travel * top / (total - height)
+        start, size = round(self.start), self.size
+
+        def line(row: int) -> Fragments:
+            if not start <= row < start + size:
+                return [("class:rule", " ▕▏ ")]
+            if size == 1:
+                return [("class:accent", " ◖◗ ")]
+            shape = "╭╮" if row == start else "╰╯" if row == start + size - 1 else "▐▌"
+            return [("class:accent", f" {shape} ")]
+
+        return UIContent(line_count=height, get_line=line)
 
     def press(self, row: int) -> None:
         if not self.travel:
             return
-        if self.start <= row < self.start + self.size:
+        self.row = row
+        start = round(self.start)
+        if start <= row < start + self.size:
             self.grab = row - self.start
         else:  # Clicking the track centres the thumb there, ready to drag.
             self.grab = self.size // 2
-            self.drag(row)
+            self.seek(row - self.grab, smooth=False)
 
     def drag(self, row: int) -> None:
-        if self.grab is None or not self.travel:
+        if self.grab is None or not self.travel or row == self.row:
             return
-        pos = min(self.travel, max(0, row - self.grab))
+        self.row = row
+        if row <= 0:
+            pos = 0
+        elif row >= self.travel + self.size - 1:
+            pos = self.travel
+        else:
+            pos = row - self.grab
+        self.seek(pos, smooth=True)
+
+    def seek(self, pos: float, *, smooth: bool) -> None:
+        pos = min(self.travel, max(0, pos))
         log = self.control.log
+        app = get_app()
         with log.lock:
             limit = max(0, log._count() - log.height)
-            log.offset = round(limit * (self.travel - pos) / self.travel)
+            self.target = round(limit * pos / self.travel)
+            if smooth and app.is_running:
+                if self.pan is None or self.pan.done():
+                    top = max(0, limit - log.offset)
+                    self.pan = app.create_background_task(self.pan_to_target(app, top, log.height))
+                return
+            log.offset = limit - self.target
         log.on_change()
+
+    async def pan_to_target(self, app: Application[Any], top: int, height: int) -> None:
+        # The terminal gives us whole mouse rows, each of which can span many log lines.
+        log = self.control.log
+        goal, frames = -1, 0
+        while True:
+            with log.lock:
+                limit = max(0, log._count() - height)
+                if log.height != height or top != max(0, limit - log.offset):
+                    return  # A resize or another scroll took over.
+                if goal != self.target:
+                    goal, frames = self.target, 5
+                target = min(goal, limit)
+                top += round((target - top) / frames)
+                log.offset = limit - top
+            log.on_change()
+            app.invalidate()
+            if top == target:
+                return
+            frames -= 1
+            await asyncio.sleep(1 / 60)
+
+    def stop_pan(self) -> None:
+        if self.pan is not None:
+            self.pan.cancel()
+            self.pan = None
 
     def mouse_handler(self, mouse_event: MouseEvent) -> Any:
         return self.control.mouse_handler(mouse_event, on_bar=True)
@@ -601,10 +661,13 @@ class LogControl(UIControl):
         # A drag can cross from the scrollbar into the text or vice versa.
         kind, at = mouse_event.event_type, mouse_event.position
         if kind == MouseEventType.SCROLL_UP:
+            self.bar.stop_pan()
             self.log.scroll(3)
         elif kind == MouseEventType.SCROLL_DOWN:
+            self.bar.stop_pan()
             self.log.scroll(-3)
         elif kind == MouseEventType.MOUSE_DOWN and mouse_event.button == MouseButton.LEFT:
+            self.bar.stop_pan()
             self.bar.grab = None
             if on_bar:
                 self.bar.press(at.y)
