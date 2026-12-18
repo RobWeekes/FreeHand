@@ -108,30 +108,25 @@ alias lines from `~/.bashrc` and open a new shell.
 
 ## 6. Automate maintenance
 
-Run the helpers from this checkout in a separate WSL shell. They use Git, Python 3.10+ and, for updates, `uv`.
-They are not installed as global commands and do not run when Freehand starts.
+Run these commands one at a time in a separate WSL shell, starting in `~/FreeHand`. The helpers need Git and
+Python 3.10+; `freehand-update` also needs `uv`. They are not installed globally and do not run at startup.
+You can also run a helper by absolute path: it acts on the checkout that contains it, not your current directory.
 
-```bash
-cd ~/FreeHand
-./scripts/freehand-check
-./scripts/freehand-update
-./scripts/freehand-publish
-```
-
-Run one command at a time and stop on errors. Each script acts on the checkout it lives in, so you can also invoke
-it by absolute path from another directory.
-
-| Command | What it does |
-|---|---|
-| `freehand-check` | Lists incoming Microsoft and fork-only `main` commits without changing branches or files. |
-| `freehand-update` | Fast-forwards **local** `main`, merges into the custom branch, syncs `.venv` and runs checks. |
-| `freehand-publish` | Shows outgoing commits and pushes only the verified custom-branch commit after you type `yes`. |
+1. [`./scripts/freehand-check`](../scripts/freehand-check) fetches from `upstream` and `origin`. It lists Microsoft
+   commits missing from the fork’s `main` and the local custom branch, and flags fork-only `main` commits for
+   review. It changes only remote-tracking refs, not local branches or working files.
+2. [`./scripts/freehand-update`](../scripts/freehand-update) fast-forwards local `main` and merges upstream into
+   the custom branch. It syncs the checkout’s `.venv` from the lockfile, then runs a diff check, lint, and terminal
+   regression tests. It leaves your fallback installation alone and does not push anything.
+3. [`./scripts/freehand-publish`](../scripts/freehand-publish) lists outgoing commits and asks you to type `yes`
+   before pushing. It refuses to publish if `HEAD` is not the exact commit verified by `freehand-update`, or if
+   the remote branch changes while you review. It pushes only `feature/terminal-selection-paste-scrollbar`.
 
 Start update and publish on `feature/terminal-selection-paste-scrollbar` with a clean working tree. The scripts
-check the `origin` and `upstream` GitHub URLs, including the `origin` push URL. Update refuses to move a diverged
-mirror or custom branch. If a merge conflicts, resolve it or abort it as described in section 3, then rerun update.
-Local `main` may already have advanced. If checks fail or you commit more changes, rerun update before publishing.
-Verification is stored in a local Git ref; it does not transfer to a new clone. The fallback installation is untouched.
+check the `origin` and `upstream` GitHub URLs, including the `origin` push URL. If update stops on divergence,
+inspect both histories and reconcile them before retrying. If a merge conflicts, resolve it or abort it as described
+in section 3, then rerun update. Local `main` may already have advanced. If checks fail or you commit more changes,
+rerun update before publishing. Verification is stored in a local Git ref; it does not transfer to a new clone.
 
 To update your fork’s **remote** `main`, review the incoming commits with `freehand-check` and run the explicit mirror
 push in section 2 when you are ready. Neither `freehand-update` nor `freehand-publish` pushes `main`.
