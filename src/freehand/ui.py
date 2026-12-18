@@ -79,7 +79,7 @@ COMMAND_GROUPS = [
         "/theme": "dark or light colours, or auto (the terminal's)",
         "/vim": "vim keys in the input, or back to the usual ones",
         "/mouse": "turn mouse capture off (the terminal selects) or back on (wheel scrolls, drag copies)",
-        "/scrollbar-color": "set the scrollbar thumb color: blue, default, or a hex code",
+        "/scrollbar-color": "pick a scrollbar thumb color or enter a hex code",
         "/help": "commands and keys",
     }),
 ]
@@ -2536,8 +2536,21 @@ class Interactive:
             if not arg:
                 current = self.log.scrollbar_color if self.log else scrollbar.parse_color(
                     session.load_settings().get(scrollbar.SETTING)) or scrollbar.DEFAULT_COLOR
-                self.say(f"Scrollbar color: {current} · /scrollbar-color blue, default, or #RRGGBB", "dim")
-                return None
+                presets = list(scrollbar.PRESETS.items())
+                custom = len(presets)
+                initial = next((i for i, (_, color) in enumerate(presets) if color == current), custom)
+                rows = [(name, f"{color} · current" if i == initial else color)
+                        for i, (name, color) in enumerate(presets)]
+                rows.append(("Custom hex code", f"{current} · current" if initial == custom else "enter #RRGGBB"))
+                pick = self.select("Scrollbar color", rows, initial=initial, filterable=False)
+                if pick is None:
+                    return None
+                if pick == custom:
+                    arg = self.ask("Custom scrollbar color", subtitle="Enter a six-digit RGB hex code, like #87AFFF.")
+                    if arg is None:
+                        return None
+                else:
+                    arg = presets[pick][1]
             try:
                 color = scrollbar.set_color(arg)
             except scrollbar.InvalidColor as exc:
