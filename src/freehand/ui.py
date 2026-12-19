@@ -79,7 +79,7 @@ COMMAND_GROUPS = [
         "/theme": "dark or light colours, or auto (the terminal's)",
         "/vim": "vim keys in the input, or back to the usual ones",
         "/mouse": "turn mouse capture off (the terminal selects) or back on (wheel scrolls, drag copies)",
-        "/scrollbar-color": "change scrollbar color or remove it",
+        "/scrollbar": "change scrollbar appearance",
         "/help": "commands and keys",
     }),
 ]
@@ -1273,7 +1273,7 @@ class Interactive:
     message for its next step; Esc stops the turn; /quit quits when idle."""
 
     BUSY_OK = {"/help", "/status", "/usage", "/thinking", "/theme", "/skills", "/diff", "/copy", "/quit", "/vim",
-               "/mouse", "/scrollbar-color"}
+               "/mouse", "/scrollbar"}
 
     def __init__(self, session_dir: Path, cwd: Path, *, console: Console | None = None,
                  pt_input: Any = None, pt_output: Any = None, first: str | None = None,
@@ -1291,6 +1291,7 @@ class Interactive:
             self.log = tui.ScreenLog(on_change=lambda: self.refresh(),
                                      scrollbar_color=settings.get(scrollbar.SETTING))
             self.log.scrollbar_idle_opacity = scrollbar.idle_opacity(settings.get(scrollbar.OPACITY_SETTING))
+            self.log.scrollbar_active_opacity = scrollbar.active_opacity(settings.get(scrollbar.ACTIVE_OPACITY_SETTING))
             self.log.scrollbar_visible = settings.get(scrollbar.VISIBLE_SETTING, True) is not False
             probe = Console()
             console = Console(file=self.log, force_terminal=True, color_system=probe.color_system,  # type: ignore[arg-type]
@@ -2534,11 +2535,12 @@ class Interactive:
             session.save_setting("editor_mode", "vim" if on else "emacs")
             self.say("Vim keys in the input: Esc for normal mode (Esc there stops the model), i to type again. "
                      "/vim turns them off." if on else "The usual keys in the input again.", "dim")
-        elif cmd == "/scrollbar-color":
+        elif cmd == "/scrollbar":
             if not arg:
                 settings = session.load_settings()
                 current = scrollbar.parse_color(settings.get(scrollbar.SETTING)) or scrollbar.DEFAULT_COLOR
                 opacity = scrollbar.idle_opacity(settings.get(scrollbar.OPACITY_SETTING))
+                active_opacity = scrollbar.active_opacity(settings.get(scrollbar.ACTIVE_OPACITY_SETTING))
                 visible = settings.get(scrollbar.VISIBLE_SETTING, True) is not False
                 presets = list(scrollbar.PRESETS.items())
                 custom = len(presets)
@@ -2549,16 +2551,20 @@ class Interactive:
                     for i, (name, color) in enumerate(presets)
                 ]
                 rows.append(("Custom hex code", f"{current} · current" if initial == custom else "enter #RRGGBB"))
-                rows.append((f"idle opacity ({scrollbar.DEFAULT_OPACITY}% default)", f"{opacity}% · current"))
+                rows.append((f"Idle opacity ({scrollbar.DEFAULT_OPACITY}% default)", f"{opacity}% · current"))
+                rows.append((f"Active opacity ({scrollbar.DEFAULT_ACTIVE_OPACITY}% default)",
+                             f"{active_opacity}% · current"))
                 rows.append(("Disable scrollbar" if visible else "Enable scrollbar", ""))
                 swatches = {i: color for i, (_, color) in enumerate(presets)}
                 if initial == custom:
                     swatches[custom] = current
-                pick = self.select("Scrollbar color", rows, initial=initial, filterable=False, swatches=swatches)
+                pick = self.select("Scrollbar", rows, initial=initial, filterable=False, swatches=swatches)
                 if pick is None:
                     return None
-                if pick == custom + 1:
-                    value = self.ask("Scrollbar idle opacity", subtitle="Enter a whole percentage from 0 to 100.")
+                if pick in (custom + 1, custom + 2):
+                    active = pick == custom + 2
+                    name = "active" if active else "idle"
+                    value = self.ask(f"Scrollbar {name} opacity", subtitle="Enter a whole percentage from 0 to 100.")
                     if value is None:
                         return None
                     value = value.strip().removesuffix("%").strip()
@@ -2566,13 +2572,17 @@ class Interactive:
                         self.say("Enter a whole percentage from 0 to 100.", "err")
                         return None
                     opacity = int(value)
-                    session.save_setting(scrollbar.OPACITY_SETTING, opacity)
+                    setting = scrollbar.ACTIVE_OPACITY_SETTING if active else scrollbar.OPACITY_SETTING
+                    session.save_setting(setting, opacity)
                     if self.log is not None:
-                        self.log.scrollbar_idle_opacity = opacity
+                        if active:
+                            self.log.scrollbar_active_opacity = opacity
+                        else:
+                            self.log.scrollbar_idle_opacity = opacity
                         self.refresh()
-                    self.say(f"Scrollbar idle opacity: {opacity}%", "dim")
+                    self.say(f"Scrollbar {name} opacity: {opacity}%", "dim")
                     return None
-                if pick == custom + 2:
+                if pick == custom + 3:
                     session.save_setting(scrollbar.VISIBLE_SETTING, not visible)
                     if self.log is not None:
                         self.log.scrollbar_visible = not visible

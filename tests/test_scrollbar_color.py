@@ -72,7 +72,7 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
 
         def pick_from(current):
             before = len(term.text)
-            term.send("/scrollbar-color\r")
+            term.send("/scrollbar\r")
             wait_until(lambda: "↑↓ move" in term.text[before:] and f"❯ ██ {current}" in term.text[before:],
                        timeout=5, what=f"{current} highlighted in the picker")
             return term.text[before:]
@@ -99,8 +99,8 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
         wait_until(lambda: "Ask anything" in term.raw[start:], what="the draft after cancelling the picker")
         assert session.read_settings()["scrollbar_color"] == "#123456"
         picker = pick_from("Custom hex code")
-        row = "idle opacity (70% default)"
-        assert picker.index("Custom hex code") < picker.index(row) < picker.index("Disable scrollbar")
+        row = "Idle opacity (70% default)"
+        assert picker.index("Custom hex code") < picker.index(row) < picker.index("Active opacity (100% default)") < picker.index("Disable scrollbar")
         term.send("\x1b[B\r")
         term.wait_for("Scrollbar idle opacity")
         start = len(term.raw)
@@ -109,11 +109,16 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
         assert session.read_settings()["scrollbar_idle_opacity"] == 100
         assert "100% · current" in pick_from("Custom hex code")
         term.send("\x1b[B" * 2 + "\r")
+        term.wait_for("Scrollbar active opacity")
+        term.send("45%\r")
+        wait_until(lambda: session.read_settings().get("scrollbar_active_opacity") == 45, what="saved active opacity")
+        assert "45% · current" in pick_from("Custom hex code")
+        term.send("\x1b[B" * 3 + "\r")
         term.wait_for("Scrollbar disabled")
         assert session.read_settings()["scrollbar_visible"] is False
         assert "Enable scrollbar" in pick_from("Custom hex code")
         start = len(term.raw)
-        term.send("\x1b[B" * 2 + "\r")
+        term.send("\x1b[B" * 3 + "\r")
         term.wait_for("Scrollbar enabled")
         wait_until(lambda: "38;2;18;52;86" in term.raw[start:], what="the restored custom thumb")
         assert session.read_settings()["scrollbar_visible"] is True
@@ -123,7 +128,7 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
         wait_until(lambda: "38;2;255;196;46" in term.raw[start:], what="the yellow thumb")
         assert session.read_settings()["scrollbar_color"] == "#FFC42E"
         start = len(term.raw)
-        term.send("/scrollbar-color default\r")
+        term.send("/scrollbar default\r")
         wait_until(lambda: "38;2;34;195;243" in term.raw[start:], what="the reset cyan thumb")
         assert session.read_settings()["scrollbar_color"] == "#22C3F3"
         term.send("/quit\r")
@@ -140,3 +145,8 @@ def test_picker_swatch_keeps_its_foreground_in_regular_and_compact_layouts(heigh
     expected = ["fg:#22C3F3", "fg:#7A4DFF"] if height is None else ["fg:#7A4DFF"]
     assert [ink.split()[0] for ink, text in body if text == "██"] == expected
     assert "❯ ██ violet" in "".join(text for _, text in body)
+
+
+@pytest.mark.parametrize("value, expected", [(None, 100), (True, 100), (-1, 100), (101, 100), (0, 0), (45, 45)])
+def test_active_opacity_validates_saved_settings(value, expected):
+    assert scrollbar.active_opacity(value) == expected

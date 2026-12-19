@@ -107,7 +107,7 @@ Text selected by the terminal itself (with `/mouse off` or its selection modifie
 | `/fork` (or `/branch`) | go on in a copy of this session; it stays as it was (`--resume ID --fork` from the shell) |
 | `/vim` | vim keys in the input, or the usual ones again (`editor_mode` in config) |
 | `/mouse` | leave selection and scrolling to the terminal, or take them back (`mouse` in config) |
-| `/scrollbar-color` | arrow-key picker for the scrollbar thumb color, including a custom hex code |
+| `/scrollbar` | arrow-key picker for scrollbar color, opacity, and visibility |
 | `/export` | save the session as a self-contained web page |
 | `/status`, `/usage` | model, credentials, context, token use, MCP servers and skills |
 | `/new` (or `/clear`), `/rename` | start a fresh session (in the same folder, as trusted as this one), name this one |
@@ -116,9 +116,10 @@ Text selected by the terminal itself (with `/mouse off` or its selection modifie
 | `/logout` | remove the ChatGPT sign-in or a saved key; asks which when there are several |
 | `/help`, `/quit` (or `/exit`) | commands by group and the keys; leave |
 
-In `/scrollbar-color`, use the arrow keys and Enter to choose a swatch or **Custom hex code**. The color applies
-immediately and is saved for future sessions. You can also type a name or hex code directly, for example
-`/scrollbar-color orange` or `/scrollbar-color #1AB2C3`. Use `/scrollbar-color default` to reset to cyan.
+In `/scrollbar`, use the arrow keys and Enter to choose a swatch or **Custom hex code**. The color applies
+immediately and is saved for future sessions. The picker also sets idle and active opacity and toggles visibility.
+You can also type a name or hex code directly, for example
+`/scrollbar orange` or `/scrollbar #1AB2C3`. Use `/scrollbar default` to reset to cyan.
 
 - Freehand logo colors: `cyan` (`#22C3F3`, the default), `royalblue` (`#3A78FF`), `violet` (`#7A4DFF`), `magenta` (`#D43DD0`),
   `pink` (`#FF4D8D`), `red` (`#FF4A4A`), `orange` (`#FF8A2A`), `yellow` (`#FFC42E`).

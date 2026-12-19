@@ -193,6 +193,7 @@ class ScreenLog:
         self.lines: list[str] = [""]
         self.scrollbar_visible = True
         self.scrollbar_idle_opacity = scrollbar.DEFAULT_OPACITY
+        self.scrollbar_active_opacity = scrollbar.DEFAULT_ACTIVE_OPACITY
         self.bitmap_scrollbar = False
         self.scrollbar_color = scrollbar.parse_color(scrollbar_color) or scrollbar.DEFAULT_COLOR
         self.background: str | None = None
@@ -630,8 +631,9 @@ class LogScrollbar(UIControl):
         background = log.background or fallback
         active = mouse_capture[0] and (self.hovered or self.grab is not None)
         thumb_color = log.scrollbar_color.lower()
-        if not active:
-            fade = (100 - log.scrollbar_idle_opacity) / 100
+        opacity = log.scrollbar_active_opacity if active else log.scrollbar_idle_opacity
+        if opacity < 100:
+            fade = (100 - opacity) / 100
             thumb_color = meter.blend(thumb_color, background, fade)
             track = meter.blend(track, background, fade)
         bitmap = log.bitmap_scrollbar and width >= self.width
