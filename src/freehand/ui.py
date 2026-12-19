@@ -79,7 +79,7 @@ COMMAND_GROUPS = [
         "/theme": "dark or light colours, or auto (the terminal's)",
         "/vim": "vim keys in the input, or back to the usual ones",
         "/mouse": "turn mouse capture off (the terminal selects) or back on (wheel scrolls, drag copies)",
-        "/scrollbar-color": "pick a scrollbar thumb color or enter a hex code",
+        "/scrollbar-color": "change scrollbar color or remove it",
         "/help": "commands and keys",
     }),
 ]
@@ -1290,6 +1290,7 @@ class Interactive:
         if console is None and sys.stdout.isatty() and sys.stdin.isatty():
             self.log = tui.ScreenLog(on_change=lambda: self.refresh(),
                                      scrollbar_color=settings.get(scrollbar.SETTING))
+            self.log.scrollbar_visible = settings.get(scrollbar.VISIBLE_SETTING, True) is not False
             probe = Console()
             console = Console(file=self.log, force_terminal=True, color_system=probe.color_system,  # type: ignore[arg-type]
                               width=probe.width, highlight=False)
@@ -2545,14 +2546,24 @@ class Interactive:
                     for i, (name, color) in enumerate(presets)
                 ]
                 rows.append(("Custom hex code", f"{current} · current" if initial == custom else "enter #RRGGBB"))
+                visible = (self.log.scrollbar_visible if self.log else
+                           session.load_settings().get(scrollbar.VISIBLE_SETTING, True) is not False)
+                rows.append(("Disable scrollbar" if visible else "Enable scrollbar", ""))
                 swatches = {i: color for i, (_, color) in enumerate(presets)}
                 if initial == custom:
                     swatches[custom] = current
                 pick = self.select("Scrollbar color", rows, initial=initial, filterable=False, swatches=swatches)
                 if pick is None:
                     return None
+                if pick == custom + 1:
+                    session.save_setting(scrollbar.VISIBLE_SETTING, not visible)
+                    if self.log is not None:
+                        self.log.scrollbar_visible = not visible
+                        self.refresh()
+                    self.say("Scrollbar disabled" if visible else "Scrollbar enabled", "dim")
+                    return None
                 if pick == custom:
-                    arg = self.ask("Custom scrollbar color", subtitle="Enter a six-digit RGB hex code, like #87AFFF.")
+                    arg = self.ask("Custom scrollbar color", subtitle="Enter a six-digit RGB hex code, like #3A78FF.")
                     if arg is None:
                         return None
                 else:

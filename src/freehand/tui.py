@@ -191,6 +191,7 @@ class ScreenLog:
 
     def __init__(self, on_change: Callable[[], None] = lambda: None, *, scrollbar_color: object = None) -> None:
         self.lines: list[str] = [""]
+        self.scrollbar_visible = True
         self.bitmap_scrollbar = False
         self.scrollbar_color = scrollbar.parse_color(scrollbar_color) or scrollbar.DEFAULT_COLOR
         self.background: str | None = None
@@ -458,7 +459,8 @@ class ScreenLog:
     def window(self) -> VSplit:
         # Keep the text width stable when the log starts or stops overflowing.
         control = LogControl(self)
-        return VSplit([Window(control, wrap_lines=False), Window(control.bar, width=control.bar.width)])
+        rail = Window(control.bar, width=lambda: control.bar.width if self.scrollbar_visible else 0)
+        return VSplit([Window(control, wrap_lines=False), rail])
 
 
 def cells(text: str, start: int, end: int) -> str:
@@ -979,7 +981,7 @@ class InputBuffer(Buffer):
         document, data = self.cut_tokens(self.document)
         if _cut:
             self.restore_document(document)
-        self.selection_state = None
+            self.selection_state = None
         return data
 
     def delete_before_cursor(self, count: int = 1) -> str:

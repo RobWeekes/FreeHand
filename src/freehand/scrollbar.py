@@ -6,15 +6,12 @@ import re
 import sys
 
 SETTING = "scrollbar_color"
+VISIBLE_SETTING = "scrollbar_visible"
 DEFAULT_COLOR = "#22C3F3"
 PRESETS = {
     "cyan": DEFAULT_COLOR,
-    "lightblue": "#87AFFF",
-    "skyblue": "#5F87FF",
     "royalblue": "#3A78FF",
-    "blue": "#5F5FFF",
     "violet": "#7A4DFF",
-    "purple": "#AF87FF",
     "magenta": "#D43DD0",
     "pink": "#FF4D8D",
     "red": "#FF4A4A",
@@ -47,7 +44,7 @@ def set_color(value: str) -> str:
 
     color = parse_color(value)
     if color is None:
-        raise InvalidColor(f"Enter a six-digit hex color (e.g. #87AFFF) or one of: default, {', '.join(PRESETS)}.")
+        raise InvalidColor(f"Enter a six-digit hex color (e.g. #3A78FF) or one of: default, {', '.join(PRESETS)}.")
     session.save_setting(SETTING, color)
     return color
 

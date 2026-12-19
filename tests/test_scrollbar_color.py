@@ -31,8 +31,7 @@ def test_scrollbar_color_script_saves_a_custom_color_and_rejects_invalid_input(t
 
 
 @pytest.mark.parametrize("name, color", [
-    ("default", "#22C3F3"), ("cyan", "#22C3F3"), ("lightblue", "#87AFFF"), ("skyblue", "#5F87FF"),
-    ("blue", "#5F5FFF"), ("purple", "#AF87FF"),
+    ("default", "#22C3F3"), ("cyan", "#22C3F3"), ("royalblue", "#3A78FF"),
 ])
 def test_scrollbar_presets_save_hex_codes(name, color):
     assert scrollbar.set_color(name) == color
@@ -41,6 +40,7 @@ def test_scrollbar_presets_save_hex_codes(name, color):
 
 def test_scrollbar_presets_match_the_logo_spectrum():
     names = ("yellow", "orange", "red", "pink", "magenta", "violet", "royalblue", "cyan")
+    assert set(scrollbar.PRESETS) == set(names)
     assert [scrollbar.parse_color(name) for name in names] == meter.spectrum(style.PALETTES["dark"])
 
 
@@ -79,11 +79,11 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
         positions = [picker.index(f"■ {name}") for name in visible]
         assert positions == sorted(positions) and "#22C3F3 · default · current" in picker
         start = len(term.raw)
-        term.send("\x1b[B" * visible.index("skyblue") + "\r")
-        wait_until(lambda: "38;2;66;94;178" in term.raw[start:], what="the live skyblue thumb")
-        assert session.read_settings()["scrollbar_color"] == "#5F87FF"
-        pick_from("skyblue")
-        term.send("\x1b[B" * (len(scrollbar.PRESETS) - visible.index("skyblue")) + "\r")
+        term.send("\x1b[B" * visible.index("royalblue") + "\r")
+        wait_until(lambda: "38;2;41;84;178" in term.raw[start:], what="the live royalblue thumb")
+        assert session.read_settings()["scrollbar_color"] == "#3A78FF"
+        pick_from("royalblue")
+        term.send("\x1b[B" * (len(scrollbar.PRESETS) - visible.index("royalblue")) + "\r")
         term.wait_for("Enter a six-digit RGB hex code")
         start = len(term.raw)
         term.send("#123456\r")
@@ -95,7 +95,17 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
         wait_until(lambda: "Ask anything" in term.raw[start:], what="the draft after cancelling the picker")
         assert session.read_settings()["scrollbar_color"] == "#123456"
         picker = pick_from("Custom hex code")
-        assert "■ yellow" in picker
+        assert picker.index("Custom hex code") < picker.index("Disable scrollbar")
+        term.send("\x1b[B\r")
+        term.wait_for("Scrollbar disabled")
+        assert session.read_settings()["scrollbar_visible"] is False
+        assert "Enable scrollbar" in pick_from("Custom hex code")
+        start = len(term.raw)
+        term.send("\x1b[B\r")
+        term.wait_for("Scrollbar enabled")
+        wait_until(lambda: "38;2;13;36;60" in term.raw[start:], what="the restored custom thumb")
+        assert session.read_settings()["scrollbar_visible"] is True
+        assert "■ yellow" in pick_from("Custom hex code")
         start = len(term.raw)
         term.send("\x1b[A\r")
         wait_until(lambda: "38;2;178;137;32" in term.raw[start:], what="the yellow thumb")
@@ -112,9 +122,9 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
 
 @pytest.mark.parametrize("height", [None, 4])
 def test_picker_swatch_keeps_its_foreground_in_regular_and_compact_layouts(height):
-    rows = [("cyan", "#22C3F3"), ("purple", "#AF87FF")]
+    rows = [("cyan", "#22C3F3"), ("violet", "#7A4DFF")]
     body = tui.picker_body("Scrollbar color", rows, [0, 1], 1, 25, height=height,
-                           swatches={0: "#22C3F3", 1: "#AF87FF"})
-    expected = ["fg:#22C3F3", "fg:#AF87FF"] if height is None else ["fg:#AF87FF"]
+                           swatches={0: "#22C3F3", 1: "#7A4DFF"})
+    expected = ["fg:#22C3F3", "fg:#7A4DFF"] if height is None else ["fg:#7A4DFF"]
     assert [ink.split()[0] for ink, text in body if text == "■"] == expected
-    assert "❯ ■ purple" in "".join(text for _, text in body)
+    assert "❯ ■ violet" in "".join(text for _, text in body)

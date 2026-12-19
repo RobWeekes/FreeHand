@@ -560,6 +560,7 @@ def test_a_drag_copies_the_text_not_the_thread_and_a_double_click_takes_a_word(t
     log.drag(start + 1, 40)
     assert log.selected() == "Some reply text\nover two lines"
     log.release()
+    assert any("reverse" in ink for ink, _ in log.view(40)[start])
     log.press(start, 9)
     log.press(start, 9)                                                    # twice, quickly
     assert log.selected() == "reply"
@@ -656,9 +657,11 @@ def test_redraw_and_copy_do_not_interrupt_a_running_turn(tmp_path, monkeypatch):
     try:
         drv.send("work\r")
         wait_until(lambda: (tmp_path / "pid").exists(), what="the command")
-        drv.send("draft\x04\x01\x03\x03!")  # redraw, select all, copy, copy without selection, type
-        wait_until(lambda: drv.app.prompt.buffer.text == "draft!")
-        assert copied == ["draft"] and drv.app.busy
+        drv.send("draft\x04\x01\x03\x03")  # redraw, select all, copy twice
+        wait_until(lambda: copied == ["draft", "draft"])
+        assert drv.app.prompt.buffer.selection_state is not None and drv.app.busy
+        drv.send("!")
+        wait_until(lambda: drv.app.prompt.buffer.text == "!")
         drv.send("\x1b")
         drv.wait_idle()
         drv.quit()
@@ -680,6 +683,18 @@ def test_paste_shortcuts_undo_and_redo_edit_the_draft(tmp_path, monkeypatch):
         drv.quit()
     finally:
         srv.close()
+
+
+def test_hidden_scrollbar_returns_its_columns_to_the_log():
+    log = tui.ScreenLog()
+    log.write("line\n" * 50)
+    with create_pipe_input() as inp:
+        app = Application(layout=Layout(log.window()), full_screen=True, input=inp, output=Sized(80, 10))
+        with set_app(app):
+            for visible, width in [(True, 76), (False, 80), (True, 76)]:
+                log.scrollbar_visible = visible
+                app.renderer.render(app, app.layout)
+                assert log.width == width
 
 
 @pytest.mark.parametrize("column", range(4))
