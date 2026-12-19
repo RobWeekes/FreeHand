@@ -192,6 +192,7 @@ class ScreenLog:
     def __init__(self, on_change: Callable[[], None] = lambda: None, *, scrollbar_color: object = None) -> None:
         self.lines: list[str] = [""]
         self.scrollbar_visible = True
+        self.scrollbar_idle_opacity = scrollbar.DEFAULT_OPACITY
         self.bitmap_scrollbar = False
         self.scrollbar_color = scrollbar.parse_color(scrollbar_color) or scrollbar.DEFAULT_COLOR
         self.background: str | None = None
@@ -630,8 +631,9 @@ class LogScrollbar(UIControl):
         active = mouse_capture[0] and (self.hovered or self.grab is not None)
         thumb_color = log.scrollbar_color.lower()
         if not active:
-            thumb_color = meter.blend(thumb_color, background, 0.3)
-            track = meter.blend(track, background, 0.3)
+            fade = (100 - log.scrollbar_idle_opacity) / 100
+            thumb_color = meter.blend(thumb_color, background, fade)
+            track = meter.blend(track, background, fade)
         bitmap = log.bitmap_scrollbar and width >= self.width
 
         def line(row: int) -> Fragments:

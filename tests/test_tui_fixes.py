@@ -793,7 +793,8 @@ def test_windows_scrollbar_is_centered_near_the_right_edge(lines, size, step):
             assert images == [shift] * (4 if size == 1 else 8)
 
 
-def test_scrollbar_hover_and_drag_use_solid_colors_until_the_pointer_leaves(monkeypatch):
+@pytest.mark.parametrize("opacity, idle", [(70, ["fg:#454a54", "fg:#2197bd"]), (0, ["fg:#203040"] * 2)])
+def test_scrollbar_hover_and_drag_use_solid_colors_until_the_pointer_leaves(monkeypatch, opacity, idle):
     monkeypatch.setattr(tui, "mouse_capture", [True])
 
     async def wait_for(condition):
@@ -803,6 +804,7 @@ def test_scrollbar_hover_and_drag_use_solid_colors_until_the_pointer_leaves(monk
     async def run():
         log = tui.ScreenLog()
         log.set_background("#203040")
+        log.scrollbar_idle_opacity = opacity
         log.write("line\n" * 50)
         pane = log.window()
         bar = pane.children[1].content
@@ -818,7 +820,7 @@ def test_scrollbar_hover_and_drag_use_solid_colors_until_the_pointer_leaves(monk
                     return [screen.data_buffer[y][79].style.strip().partition(" ")[0] for y in (0, 8)]
                 return []
 
-            idle, solid = ["fg:#454a54", "fg:#2197bd"], ["fg:#55555c", "fg:#22c3f3"]
+            solid = ["fg:#55555c", "fg:#22c3f3"]
             try:
                 await wait_for(lambda: colors() == idle)
                 inp.send_text("\x1b[<35;80;1M")            # the last cell remains in the clickable area

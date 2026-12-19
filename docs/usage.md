@@ -124,7 +124,10 @@ immediately and is saved for future sessions. You can also type a name or hex co
   `pink` (`#FF4D8D`), `red` (`#FF4A4A`), `orange` (`#FF8A2A`), `yellow` (`#FFC42E`).
 - Other swatches: `lightblue` (`#87AFFF`), `skyblue` (`#5F87FF`), `blue` (`#5F5FFF`), `purple` (`#AF87FF`).
 
-Choose **Disable scrollbar** below **Custom hex code** to hide the scrollbar. **Enable scrollbar** restores it
+Choose **idle opacity (70% default)** below **Custom hex code** to set a saved percentage from 0 to 100.
+The track and thumb become fully opaque when hovered or dragged.
+
+Choose **Disable scrollbar** to hide the scrollbar. **Enable scrollbar** restores it
 with your saved color. The mouse wheel and keyboard still scroll while the scrollbar is hidden.
 
 From the repository,

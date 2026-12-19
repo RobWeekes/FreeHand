@@ -99,24 +99,32 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
         wait_until(lambda: "Ask anything" in term.raw[start:], what="the draft after cancelling the picker")
         assert session.read_settings()["scrollbar_color"] == "#123456"
         picker = pick_from("Custom hex code")
-        assert picker.index("Custom hex code") < picker.index("Disable scrollbar")
+        row = "idle opacity (70% default)"
+        assert picker.index("Custom hex code") < picker.index(row) < picker.index("Disable scrollbar")
         term.send("\x1b[B\r")
+        term.wait_for("Scrollbar idle opacity")
+        start = len(term.raw)
+        term.send("100%\r")
+        wait_until(lambda: "38;2;18;52;86" in term.raw[start:], what="the fully opaque custom thumb")
+        assert session.read_settings()["scrollbar_idle_opacity"] == 100
+        assert "100% · current" in pick_from("Custom hex code")
+        term.send("\x1b[B" * 2 + "\r")
         term.wait_for("Scrollbar disabled")
         assert session.read_settings()["scrollbar_visible"] is False
         assert "Enable scrollbar" in pick_from("Custom hex code")
         start = len(term.raw)
-        term.send("\x1b[B\r")
+        term.send("\x1b[B" * 2 + "\r")
         term.wait_for("Scrollbar enabled")
-        wait_until(lambda: "38;2;13;36;60" in term.raw[start:], what="the restored custom thumb")
+        wait_until(lambda: "38;2;18;52;86" in term.raw[start:], what="the restored custom thumb")
         assert session.read_settings()["scrollbar_visible"] is True
         assert "██ yellow" in pick_from("Custom hex code")
         start = len(term.raw)
         term.send("\x1b[A\r")
-        wait_until(lambda: "38;2;178;137;32" in term.raw[start:], what="the yellow thumb")
+        wait_until(lambda: "38;2;255;196;46" in term.raw[start:], what="the yellow thumb")
         assert session.read_settings()["scrollbar_color"] == "#FFC42E"
         start = len(term.raw)
         term.send("/scrollbar-color default\r")
-        wait_until(lambda: "38;2;24;136;170" in term.raw[start:], what="the reset cyan thumb")
+        wait_until(lambda: "38;2;34;195;243" in term.raw[start:], what="the reset cyan thumb")
         assert session.read_settings()["scrollbar_color"] == "#22C3F3"
         term.send("/quit\r")
         assert term.wait_exit() == 0

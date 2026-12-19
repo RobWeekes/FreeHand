@@ -7,6 +7,8 @@ import sys
 
 SETTING = "scrollbar_color"
 VISIBLE_SETTING = "scrollbar_visible"
+OPACITY_SETTING = "scrollbar_idle_opacity"
+DEFAULT_OPACITY = 70
 DEFAULT_COLOR = "#22C3F3"
 PRESETS = {
     "cyan": DEFAULT_COLOR,
@@ -22,6 +24,10 @@ PRESETS = {
     "orange": "#FF8A2A",
     "yellow": "#FFC42E",
 }
+
+
+def idle_opacity(value: object) -> int:
+    return value if type(value) is int and 0 <= value <= 100 else DEFAULT_OPACITY
 
 
 class InvalidColor(ValueError):
