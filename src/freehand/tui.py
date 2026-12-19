@@ -1749,15 +1749,16 @@ def picker_body(title: str, rows: list[tuple[str, str]], shown: list[int], at: i
     band) and the keys. A short list is read whole: its labels wrap, and details that do not fit beside them (or
     would sit far from a short label) go under them. A long list keeps a row each and cuts what does not fit.
     Widths are in terminal cells, so rows with CJK or emoji in them line up with the rest."""
-    swatch_width = 2 if swatches else 0
+    swatch = "██"
+    swatch_width = get_cwidth(swatch) + 1 if swatches else 0
 
     def mark(index: int, selected: bool, band: str = "") -> Fragments:
         head = [("class:suggest.mark" + band, " ❯ ")] if selected else [("", "   ")]
         if swatches:
             if color := swatches.get(index):
-                head.extend([(f"fg:{color}" + band, "■"), (band.strip(), " ")])
+                head.extend([(f"fg:{color}" + band, swatch), (band.strip(), " ")])
             else:
-                head.append((band.strip(), "  "))
+                head.append((band.strip(), " " * swatch_width))
         return head
 
     out: Fragments = [("class:title", f" {fit(title, max(width - 2, 8))}\n")]

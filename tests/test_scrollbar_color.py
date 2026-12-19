@@ -73,14 +73,14 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
         def pick_from(current):
             before = len(term.text)
             term.send("/scrollbar-color\r")
-            wait_until(lambda: "↑↓ move" in term.text[before:] and f"❯ ■ {current}" in term.text[before:],
+            wait_until(lambda: "↑↓ move" in term.text[before:] and f"❯ ██ {current}" in term.text[before:],
                        timeout=5, what=f"{current} highlighted in the picker")
             return term.text[before:]
 
         picker = pick_from("cyan")
-        assert "■ teal" not in picker
+        assert "██ teal" not in picker
         visible = list(scrollbar.PRESETS)[:tui.PICKER_ROWS]
-        positions = [picker.index(f"■ {name}") for name in visible]
+        positions = [picker.index(f"██ {name}") for name in visible]
         assert positions == sorted(positions) and "#22C3F3 · default · current" in picker
         start = len(term.raw)
         term.send("\x1b[B" * visible.index("royalblue") + "\r")
@@ -109,7 +109,7 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
         term.wait_for("Scrollbar enabled")
         wait_until(lambda: "38;2;13;36;60" in term.raw[start:], what="the restored custom thumb")
         assert session.read_settings()["scrollbar_visible"] is True
-        assert "■ yellow" in pick_from("Custom hex code")
+        assert "██ yellow" in pick_from("Custom hex code")
         start = len(term.raw)
         term.send("\x1b[A\r")
         wait_until(lambda: "38;2;178;137;32" in term.raw[start:], what="the yellow thumb")
@@ -130,5 +130,5 @@ def test_picker_swatch_keeps_its_foreground_in_regular_and_compact_layouts(heigh
     body = tui.picker_body("Scrollbar color", rows, [0, 1], 1, 25, height=height,
                            swatches={0: "#22C3F3", 1: "#7A4DFF"})
     expected = ["fg:#22C3F3", "fg:#7A4DFF"] if height is None else ["fg:#7A4DFF"]
-    assert [ink.split()[0] for ink, text in body if text == "■"] == expected
-    assert "❯ ■ violet" in "".join(text for _, text in body)
+    assert [ink.split()[0] for ink, text in body if text == "██"] == expected
+    assert "❯ ██ violet" in "".join(text for _, text in body)
