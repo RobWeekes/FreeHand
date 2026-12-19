@@ -31,7 +31,7 @@ def test_scrollbar_color_script_saves_a_custom_color_and_rejects_invalid_input(t
 
 
 @pytest.mark.parametrize("name, color", [
-    ("default", "#00AFFF"), ("teal", "#00AFFF"), ("lightblue", "#87AFFF"), ("skyblue", "#5F87FF"),
+    ("default", "#22C3F3"), ("cyan", "#22C3F3"), ("lightblue", "#87AFFF"), ("skyblue", "#5F87FF"),
     ("blue", "#5F5FFF"), ("purple", "#AF87FF"),
 ])
 def test_scrollbar_presets_save_hex_codes(name, color):
@@ -44,12 +44,12 @@ def test_scrollbar_presets_match_the_logo_spectrum():
     assert [scrollbar.parse_color(name) for name in names] == meter.spectrum(style.PALETTES["dark"])
 
 
-def test_scrollbar_color_script_offers_teal_when_enter_is_pressed(monkeypatch, capsys):
+def test_scrollbar_color_script_offers_cyan_when_enter_is_pressed(monkeypatch, capsys):
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda prompt: "")
     assert scrollbar.main([]) == 0
-    assert "#00AFFF" in capsys.readouterr().out
-    assert session.read_settings()["scrollbar_color"] == "#00AFFF"
+    assert "#22C3F3" in capsys.readouterr().out
+    assert session.read_settings()["scrollbar_color"] == "#22C3F3"
 
 
 def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_path, isolated_home):
@@ -63,7 +63,7 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
         term.wait_for("Ask anything")
         term.send("/help\r")
         term.wait_for("ctrl+o")
-        wait_until(lambda: "38;2;0;122;178" in term.raw, what="the default teal thumb at 70% opacity")
+        wait_until(lambda: "38;2;24;136;170" in term.raw, what="the default cyan thumb at 70% opacity")
         assert "scrollbar_color" not in session.read_settings()
 
         def pick_from(current):
@@ -73,10 +73,11 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
                        timeout=5, what=f"{current} highlighted in the picker")
             return term.text[before:]
 
-        picker = pick_from("teal")
+        picker = pick_from("cyan")
+        assert "■ teal" not in picker
         visible = list(scrollbar.PRESETS)[:tui.PICKER_ROWS]
         positions = [picker.index(f"■ {name}") for name in visible]
-        assert positions == sorted(positions) and "#00AFFF · default · current" in picker
+        assert positions == sorted(positions) and "#22C3F3 · default · current" in picker
         start = len(term.raw)
         term.send("\x1b[B" * visible.index("skyblue") + "\r")
         wait_until(lambda: "38;2;66;94;178" in term.raw[start:], what="the live skyblue thumb")
@@ -101,8 +102,8 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
         assert session.read_settings()["scrollbar_color"] == "#FFC42E"
         start = len(term.raw)
         term.send("/scrollbar-color default\r")
-        wait_until(lambda: "38;2;0;122;178" in term.raw[start:], what="the reset teal thumb")
-        assert session.read_settings()["scrollbar_color"] == "#00AFFF"
+        wait_until(lambda: "38;2;24;136;170" in term.raw[start:], what="the reset cyan thumb")
+        assert session.read_settings()["scrollbar_color"] == "#22C3F3"
         term.send("/quit\r")
         assert term.wait_exit() == 0
     finally:
@@ -111,9 +112,9 @@ def test_scrollbar_picker_applies_a_preset_and_custom_color_and_can_cancel(tmp_p
 
 @pytest.mark.parametrize("height", [None, 4])
 def test_picker_swatch_keeps_its_foreground_in_regular_and_compact_layouts(height):
-    rows = [("teal", "#00AFFF"), ("purple", "#AF87FF")]
+    rows = [("cyan", "#22C3F3"), ("purple", "#AF87FF")]
     body = tui.picker_body("Scrollbar color", rows, [0, 1], 1, 25, height=height,
-                           swatches={0: "#00AFFF", 1: "#AF87FF"})
-    expected = ["fg:#00AFFF", "fg:#AF87FF"] if height is None else ["fg:#AF87FF"]
+                           swatches={0: "#22C3F3", 1: "#AF87FF"})
+    expected = ["fg:#22C3F3", "fg:#AF87FF"] if height is None else ["fg:#AF87FF"]
     assert [ink.split()[0] for ink, text in body if text == "■"] == expected
     assert "❯ ■ purple" in "".join(text for _, text in body)

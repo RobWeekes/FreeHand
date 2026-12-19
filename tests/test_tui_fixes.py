@@ -766,7 +766,7 @@ def test_windows_scrollbar_is_centered_near_the_right_edge(lines, size, step):
             track = ("fg:#3c3c40", ["......###......"] * 32)
             edge = ["...#########...", ".#############.", ".#############."]
             rows = edge + ["#" * 15] * (32 * size - 6) + edge[::-1]
-            thumb = [("fg:#007ab2", rows[y:y + 32]) for y in range(0, len(rows), 32)]
+            thumb = [("fg:#1888aa", rows[y:y + 32]) for y in range(0, len(rows), 32)]
             assert images[1:] == [shift] * 20
             assert rail_cells(app, glyphs) == [track] * (10 - size) + thumb
             images.clear()
@@ -803,7 +803,7 @@ def test_scrollbar_hover_and_drag_use_solid_colors_until_the_pointer_leaves(monk
                     return [screen.data_buffer[y][79].style.strip().partition(" ")[0] for y in (0, 8)]
                 return []
 
-            idle, solid = ["fg:#454a54", "fg:#0a89c6"], ["fg:#55555c", "fg:#00afff"]
+            idle, solid = ["fg:#454a54", "fg:#2197bd"], ["fg:#55555c", "fg:#22c3f3"]
             try:
                 await wait_for(lambda: colors() == idle)
                 inp.send_text("\x1b[<35;80;1M")            # the last cell remains in the clickable area

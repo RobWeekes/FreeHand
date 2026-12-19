@@ -118,16 +118,16 @@ Text selected by the terminal itself (with `/mouse off` or its selection modifie
 
 In `/scrollbar-color`, use the arrow keys and Enter to choose a swatch or **Custom hex code**. The color applies
 immediately and is saved for future sessions. You can also type a name or hex code directly, for example
-`/scrollbar-color orange` or `/scrollbar-color #1AB2C3`. Use `/scrollbar-color default` to reset to teal.
+`/scrollbar-color orange` or `/scrollbar-color #1AB2C3`. Use `/scrollbar-color default` to reset to cyan.
 
-- Freehand logo colors: `cyan` (`#22C3F3`), `royalblue` (`#3A78FF`), `violet` (`#7A4DFF`), `magenta` (`#D43DD0`),
+- Freehand logo colors: `cyan` (`#22C3F3`, the default), `royalblue` (`#3A78FF`), `violet` (`#7A4DFF`), `magenta` (`#D43DD0`),
   `pink` (`#FF4D8D`), `red` (`#FF4A4A`), `orange` (`#FF8A2A`), `yellow` (`#FFC42E`).
-- Other swatches: `teal` (`#00AFFF`, the default), `lightblue` (`#87AFFF`), `skyblue` (`#5F87FF`),
+- Other swatches: `lightblue` (`#87AFFF`), `skyblue` (`#5F87FF`),
   `blue` (`#5F5FFF`), `purple` (`#AF87FF`).
 
 From the repository,
 `uv run scripts/freehand-scrollbar-color '#1AB2C3'` sets the same preference for the next launch. Run the script
-without an argument to enter a color interactively, or press Enter at its prompt to use teal (`#00AFFF`).
+without an argument to enter a color interactively, or press Enter at its prompt to use cyan (`#22C3F3`).
 
 With `auto`, supported terminals notify Freehand when their appearance changes. Other terminals are detected at
 startup; run `/theme auto` again to request a fresh background reading. Explicit `light` and `dark` selections stay

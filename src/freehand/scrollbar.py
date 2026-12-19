@@ -6,10 +6,9 @@ import re
 import sys
 
 SETTING = "scrollbar_color"
-DEFAULT_COLOR = "#00AFFF"
+DEFAULT_COLOR = "#22C3F3"
 PRESETS = {
-    "teal": DEFAULT_COLOR,
-    "cyan": "#22C3F3",
+    "cyan": DEFAULT_COLOR,
     "lightblue": "#87AFFF",
     "skyblue": "#5F87FF",
     "royalblue": "#3A78FF",
@@ -63,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
         if not sys.stdin.isatty():
             parser.error("provide a color argument when not running in a terminal")
         try:
-            value = input(f"Scrollbar color [teal {PRESETS['teal']}] (hex code or preset): ").strip() or "teal"
+            value = input(f"Scrollbar color [cyan {PRESETS['cyan']}] (hex code or preset): ").strip() or "cyan"
         except (EOFError, KeyboardInterrupt):
             return 1
     try:
