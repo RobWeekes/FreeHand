@@ -122,6 +122,7 @@ immediately and is saved for future sessions. You can also type a name or hex co
 
 - Freehand logo colors: `cyan` (`#22C3F3`, the default), `royalblue` (`#3A78FF`), `violet` (`#7A4DFF`), `magenta` (`#D43DD0`),
   `pink` (`#FF4D8D`), `red` (`#FF4A4A`), `orange` (`#FF8A2A`), `yellow` (`#FFC42E`).
+- Other swatches: `lightblue` (`#87AFFF`), `skyblue` (`#5F87FF`), `blue` (`#5F5FFF`), `purple` (`#AF87FF`).
 
 Choose **Disable scrollbar** below **Custom hex code** to hide the scrollbar. **Enable scrollbar** restores it
 with your saved color. The mouse wheel and keyboard still scroll while the scrollbar is hidden.

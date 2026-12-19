@@ -10,8 +10,12 @@ VISIBLE_SETTING = "scrollbar_visible"
 DEFAULT_COLOR = "#22C3F3"
 PRESETS = {
     "cyan": DEFAULT_COLOR,
+    "lightblue": "#87AFFF",
+    "skyblue": "#5F87FF",
     "royalblue": "#3A78FF",
+    "blue": "#5F5FFF",
     "violet": "#7A4DFF",
+    "purple": "#AF87FF",
     "magenta": "#D43DD0",
     "pink": "#FF4D8D",
     "red": "#FF4A4A",

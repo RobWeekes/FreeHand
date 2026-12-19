@@ -31,7 +31,8 @@ def test_scrollbar_color_script_saves_a_custom_color_and_rejects_invalid_input(t
 
 
 @pytest.mark.parametrize("name, color", [
-    ("default", "#22C3F3"), ("cyan", "#22C3F3"), ("royalblue", "#3A78FF"),
+    ("default", "#22C3F3"), ("cyan", "#22C3F3"), ("lightblue", "#87AFFF"), ("skyblue", "#5F87FF"),
+    ("blue", "#5F5FFF"), ("purple", "#AF87FF"),
 ])
 def test_scrollbar_presets_save_hex_codes(name, color):
     assert scrollbar.set_color(name) == color
@@ -40,7 +41,10 @@ def test_scrollbar_presets_save_hex_codes(name, color):
 
 def test_scrollbar_presets_match_the_logo_spectrum():
     names = ("yellow", "orange", "red", "pink", "magenta", "violet", "royalblue", "cyan")
-    assert set(scrollbar.PRESETS) == set(names)
+    assert tuple(scrollbar.PRESETS) == (
+        "cyan", "lightblue", "skyblue", "royalblue", "blue", "violet", "purple", "magenta",
+        "pink", "red", "orange", "yellow",
+    )
     assert [scrollbar.parse_color(name) for name in names] == meter.spectrum(style.PALETTES["dark"])
 
 
